@@ -14,6 +14,7 @@ from app.database import engine, Base
 from app.routers import (
     auth, farmers, visits, dashboard, reports, admin, geography, plans, master,
     form_config, sms_gateway_config, territory, system_backup, notification_preference,
+    mysoil_api_config, soil_test,
 )
 
 # Ensure base upload directory exists at startup.
@@ -96,6 +97,75 @@ _CREATE_SMS_GATEWAY_CONFIGS = text("""
             FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
     ) ENGINE=InnoDB
 """)
+
+# Migration 016 — MySoil Partner API config (single global row)
+_CREATE_MYSOIL_API_CONFIGS = text("""
+    CREATE TABLE IF NOT EXISTS mysoil_api_configs (
+        id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+        base_url            VARCHAR(500)     NOT NULL  DEFAULT '',
+        is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+        base_amount         DECIMAL(10,2)    NOT NULL  DEFAULT 100.00,
+        api_key             VARCHAR(255)         NULL,
+        updated_by_user_id  BIGINT UNSIGNED      NULL,
+        created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+        updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        CONSTRAINT fk_mac_updated_by
+            FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB
+""")
+
+# Migration 017 — My Soil Test orders
+_CREATE_SOIL_TESTS = text("""
+    CREATE TABLE IF NOT EXISTS soil_tests (
+        id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+        partner_order_id    VARCHAR(64)      NOT NULL,
+        report_id           VARCHAR(36)          NULL,
+        status              VARCHAR(20)      NOT NULL  DEFAULT 'processing',
+        mode                VARCHAR(10)          NULL,
+        language            VARCHAR(2)       NOT NULL  DEFAULT 'en',
+        crop                VARCHAR(48)          NULL,
+        farmer_name         VARCHAR(160)         NULL,
+        farmer_mobile       VARCHAR(10)          NULL,
+        district            VARCHAR(120)         NULL,
+        taluka              VARCHAR(120)         NULL,
+        village             VARCHAR(120)         NULL,
+        survey_number       VARCHAR(60)          NULL,
+        latitude            DECIMAL(11,8)    NOT NULL,
+        longitude           DECIMAL(11,8)    NOT NULL,
+        area_value          DECIMAL(14,3)        NULL,
+        area_unit           VARCHAR(10)          NULL,
+        payment_reference   VARCHAR(64)          NULL,
+        amount              DECIMAL(10,2)        NULL,
+        report_json         JSON                 NULL,
+        request_json        JSON                 NULL,
+        api_http_status     SMALLINT             NULL,
+        api_response        JSON                 NULL,
+        created_by_user_id  BIGINT UNSIGNED      NULL,
+        completed_at        DATETIME             NULL,
+        created_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+        updated_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_soil_tests_partner_order_id (partner_order_id),
+        KEY ix_soil_tests_created_by (created_by_user_id),
+        KEY ix_soil_tests_created_at (created_at),
+        CONSTRAINT fk_soil_tests_created_by
+            FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB
+""")
+
+# Migration 018 — soil_tests: exact request + MySoil's last answer (ADD COLUMN fails harmlessly if present)
+_ADD_SOIL_REQUEST_JSON = text("ALTER TABLE soil_tests ADD COLUMN request_json JSON NULL")
+_ADD_SOIL_API_STATUS   = text("ALTER TABLE soil_tests ADD COLUMN api_http_status SMALLINT NULL")
+_ADD_SOIL_API_RESPONSE = text("ALTER TABLE soil_tests ADD COLUMN api_response JSON NULL")
+
+# Migration 019 — price of one soil test (INR), editable in Settings → API Configuration
+_ADD_MYSOIL_BASE_AMOUNT = text(
+    "ALTER TABLE mysoil_api_configs ADD COLUMN base_amount DECIMAL(10,2) NOT NULL DEFAULT 100.00"
+)
+
+# Migration 020 — amount charged per soil test order (snapshot of the base amount)
+_ADD_SOIL_AMOUNT = text("ALTER TABLE soil_tests ADD COLUMN amount DECIMAL(10,2) NULL")
 
 # Migration 012 — Crop Master activate/deactivate
 _ADD_CROP_IS_ACTIVE = text(
@@ -183,6 +253,13 @@ async def lifespan(app: FastAPI):
         (_ADD_USER_TERRITORY,          "users.territory column"),
         (_ADD_USER_DISTRICT,           "users.district column"),
         (_CREATE_SMS_GATEWAY_CONFIGS,  "sms_gateway_configs table"),
+        (_CREATE_MYSOIL_API_CONFIGS,   "mysoil_api_configs table"),
+        (_CREATE_SOIL_TESTS,           "soil_tests table"),
+        (_ADD_SOIL_REQUEST_JSON,       "soil_tests.request_json column"),
+        (_ADD_SOIL_API_STATUS,         "soil_tests.api_http_status column"),
+        (_ADD_SOIL_API_RESPONSE,       "soil_tests.api_response column"),
+        (_ADD_MYSOIL_BASE_AMOUNT,      "mysoil_api_configs.base_amount column"),
+        (_ADD_SOIL_AMOUNT,             "soil_tests.amount column"),
         (_ADD_CROP_IS_ACTIVE,          "crops.is_active column"),
         (_ADD_AADHAAR_ENCRYPTED,       "farmers.aadhaar_encrypted column"),
         (_ADD_BANK_ACCOUNT_ENCRYPTED,  "farmers.bank_account_encrypted column"),
@@ -268,6 +345,8 @@ app.include_router(geography.router,  prefix="/geography",  tags=["Geography"])
 app.include_router(master.router,      prefix="/master",      tags=["Master"])
 app.include_router(form_config.router, prefix="/form-config", tags=["Form Config"])
 app.include_router(sms_gateway_config.router, prefix="/settings/sms-gateway", tags=["Settings"])
+app.include_router(soil_test.router, prefix="/soil-test", tags=["Soil Test"])
+app.include_router(mysoil_api_config.router, prefix="/settings/mysoil-api", tags=["Settings"])
 app.include_router(territory.router, prefix="/territory-assignments", tags=["Territory"])
 app.include_router(system_backup.router, prefix="/admin/backups", tags=["Admin"])
 app.include_router(notification_preference.router, prefix="/settings/notifications", tags=["Settings"])

@@ -6,6 +6,7 @@ import { useRoleTheme } from '@hooks/useRoleTheme';
 import { ROLES }        from '@constants/roles';
 import FORM_OPTIONS   from '@data/config/formOptions.json';
 import { getNotificationPreferences, updateNotificationPreferences } from '@services/notificationPreferenceService';
+import { getMysoilApiConfig, saveMysoilApiConfig, testMysoilApiCall } from '@services/mysoilApiService';
 
 const NOTIF_OPTIONS = FORM_OPTIONS.notificationOptions;
 
@@ -22,6 +23,7 @@ const TABS = [
   { id: 'profile',       label: 'Profile',       icon: 'fas fa-user'         },
   { id: 'security',      label: 'Security',       icon: 'fas fa-lock'         },
   { id: 'notifications', label: 'Notifications',  icon: 'fas fa-bell'         },
+  { id: 'api',           label: 'API Configuration', icon: 'fas fa-plug', roles: [ROLES.MANAGER, ROLES.ADMIN] },
 ];
 
 // Opens in a new tab instead of switching panels — kept visually identical
@@ -440,6 +442,211 @@ function NotificationsPanel() {
   );
 }
 
+// ── API Configuration (MySoil Partner API) ───────────────────────────────────
+
+const DEFAULT_MYSOIL_BASE_URL = 'https://api.mysoil.info/api/v1/partner';
+
+// Pretty-print the raw body when it is JSON; otherwise show it untouched.
+function prettyBody(raw) {
+  try { return JSON.stringify(JSON.parse(raw), null, 2); } catch { return raw; }
+}
+
+function ApiConfigPanel() {
+  const { showToast } = useToast();
+
+  const [loading, setLoading] = useState(true);
+  const [saving,  setSaving]  = useState(false);
+  const [saved,   setSaved]   = useState(null);          // last config from server
+  const [form,    setForm]    = useState({ baseUrl: DEFAULT_MYSOIL_BASE_URL, apiKey: '', isActive: true, baseAmount: '100' });
+  const [showKey, setShowKey] = useState(false);
+  const [calling, setCalling] = useState(null);          // 'me' | 'crops' | null
+  const [result,  setResult]  = useState(null);          // raw response from /test-call
+
+  useEffect(() => {
+    let cancelled = false;
+    getMysoilApiConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setSaved(cfg);
+        setForm({ baseUrl: cfg.baseUrl || DEFAULT_MYSOIL_BASE_URL, apiKey: '', isActive: cfg.isActive, baseAmount: String(cfg.baseAmount ?? 100) });
+      })
+      .catch((err) => { if (!cancelled) showToast(err.message || 'Failed to load API configuration.', 'error'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleSave() {
+    if (!form.baseUrl.trim().startsWith('https://')) {
+      showToast('Base URL must start with https://', 'error');
+      return;
+    }
+    const amount = Number(form.baseAmount);
+    if (!(amount > 0) || amount > 100000 || Math.round(amount * 100) !== amount * 100) {
+      showToast('Base amount must be greater than 0 (max 1,00,000) with up to 2 decimals.', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      // Only send the key if the user typed one — blank keeps the stored key.
+      await saveMysoilApiConfig({
+        baseUrl:  form.baseUrl.trim(),
+        isActive: form.isActive,
+        baseAmount: amount,
+        ...(form.apiKey.trim() ? { apiKey: form.apiKey.trim() } : {}),
+      });
+      const cfg = await getMysoilApiConfig();
+      setSaved(cfg);
+      setForm((f) => ({ ...f, baseUrl: cfg.baseUrl, apiKey: '', baseAmount: String(cfg.baseAmount) }));
+      showToast('API configuration saved.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to save API configuration.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCall(endpoint) {
+    setCalling(endpoint);
+    setResult(null);
+    try {
+      setResult(await testMysoilApiCall(endpoint));
+    } catch (err) {
+      showToast(err.message || 'Test call failed.', 'error');
+    } finally {
+      setCalling(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
+        <i className="fas fa-spinner fa-spin mr-2" />Loading API configuration…
+      </div>
+    );
+  }
+
+  const canCall = saved?.hasApiKey && saved?.baseUrl;
+  const inputCls = 'w-full h-9 px-3 rounded-lg border border-input bg-card text-sm focus:outline-none focus:ring-1 focus:ring-ring';
+
+  return (
+    <div className="space-y-6">
+      <SectionTitle sub="MySoil Partner API used by My Soil Test. The key stays on the server and is never shown in full.">
+        API Configuration
+      </SectionTitle>
+
+      <div className="space-y-4 max-w-xl">
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Base URL</label>
+          <input
+            type="url"
+            value={form.baseUrl}
+            onChange={(e) => setForm((f) => ({ ...f, baseUrl: e.target.value }))}
+            placeholder={DEFAULT_MYSOIL_BASE_URL}
+            className={inputCls}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">
+            API Key
+            {saved?.mode && (
+              <span className={`ml-2 px-1.5 py-0.5 rounded text-[0.6rem] font-bold uppercase ${saved.mode === 'live' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                {saved.mode} key
+              </span>
+            )}
+          </label>
+          <div className="relative flex items-center">
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={form.apiKey}
+              onChange={(e) => setForm((f) => ({ ...f, apiKey: e.target.value }))}
+              placeholder={saved?.hasApiKey ? `${saved.apiKeyMasked} (leave blank to keep)` : 'msk_test_… or msk_live_…'}
+              autoComplete="off"
+              className={`${inputCls} pr-9`}
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowKey((s) => !s)}
+              className="absolute right-2.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <i className={`fas fa-eye${showKey ? '-slash' : ''} text-xs`} />
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground" htmlFor="mysoil-base-amount">Soil test base amount</label>
+          <div className="flex items-stretch rounded-lg border border-input bg-card overflow-hidden focus-within:ring-1 focus-within:ring-ring max-w-[12rem]">
+            <span className="px-3 flex items-center text-sm font-semibold text-muted-foreground bg-muted/50 border-r border-input">₹</span>
+            <input
+              id="mysoil-base-amount"
+              type="number" step="0.01" min="0.01" inputMode="decimal"
+              value={form.baseAmount}
+              onChange={(e) => setForm((f) => ({ ...f, baseAmount: e.target.value }))}
+              className="flex-1 min-w-0 h-9 px-3 text-sm bg-transparent outline-none"
+            />
+          </div>
+          <p className="text-xs text-muted-foreground mt-1.5">Price of one soil test. Shown in the New Soil Test order summary and used for the UPI QR code.</p>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.isActive}
+            onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
+            className="w-4 h-4 accent-green-700"
+          />
+          Enabled
+        </label>
+
+        <Button variant="primary" onClick={handleSave} disabled={saving}>
+          {saving ? <><i className="fas fa-spinner fa-spin mr-2" />Saving…</> : <><i className="fas fa-save mr-2" />Save</>}
+        </Button>
+      </div>
+
+      {/* Test call */}
+      <div className="border-t border-border pt-5 space-y-3">
+        <div>
+          <p className="text-sm font-bold text-foreground">Test the connection</p>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Makes one read-only call with the saved key and shows the raw response. Reports are never ordered from here.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => handleCall('me')} disabled={!canCall || !!calling}>
+            {calling === 'me' ? <i className="fas fa-spinner fa-spin mr-2" /> : <i className="fas fa-id-badge mr-2" />}
+            GET /me
+          </Button>
+          <Button variant="outline" onClick={() => handleCall('crops')} disabled={!canCall || !!calling}>
+            {calling === 'crops' ? <i className="fas fa-spinner fa-spin mr-2" /> : <i className="fas fa-wheat-awn mr-2" />}
+            GET /crops
+          </Button>
+        </div>
+        {!canCall && <p className="text-xs text-muted-foreground">Save a Base URL and API key to enable test calls.</p>}
+
+        {result && (
+          <div className="rounded-xl border border-border overflow-hidden">
+            <div className={`flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 text-xs font-semibold ${result.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>
+              <span>{result.request.method} {result.request.url}</span>
+              <span>Status: {result.status_code ?? 'no response'}</span>
+              <span>{result.elapsed_ms} ms</span>
+            </div>
+            {Object.keys(result.headers).length > 0 && (
+              <pre className="px-4 py-2 text-[0.7rem] bg-muted/40 border-b border-border overflow-x-auto">
+                {Object.entries(result.headers).map(([k, v]) => `${k}: ${v}`).join('\n')}
+              </pre>
+            )}
+            <pre className="px-4 py-3 text-[0.72rem] leading-relaxed bg-gray-900 text-green-200 overflow-auto max-h-96">
+              {prettyBody(result.body)}
+            </pre>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── App update banner (Android shell only) ──────────────────────────────────
 // The Android app is sideloaded, not distributed via Play Store, so it checks
 // for its own updates. window.AndroidUpdater is injected by MainActivity.java
@@ -527,7 +734,10 @@ export default function SettingsPage() {
     profile:       <ProfilePanel currentUser={currentUser} />,
     security:      <SecurityPanel changePassword={changePassword} />,
     notifications: <NotificationsPanel />,
+    api:           <ApiConfigPanel />,
   };
+
+  const visibleTabs = TABS.filter(t => !t.roles || t.roles.includes(currentUser?.role));
 
   return (
     <div id="page-settings" className="space-y-4">
@@ -564,7 +774,7 @@ export default function SettingsPage() {
         {/* Sidebar tabs */}
         <nav className="w-full sm:w-44 shrink-0">
           <ul className="flex sm:flex-col gap-1 overflow-x-auto sm:overflow-visible">
-            {TABS.map(tab => {
+            {visibleTabs.map(tab => {
               const active = activeTab === tab.id;
               return (
                 <li key={tab.id} className="shrink-0">
@@ -603,7 +813,7 @@ export default function SettingsPage() {
 
         {/* Panel */}
         <div className="flex-1 min-w-0 bg-white rounded-2xl border border-border shadow-sm p-6">
-          {PANELS[activeTab]}
+          {visibleTabs.some(t => t.id === activeTab) ? PANELS[activeTab] : PANELS.profile}
         </div>
 
       </div>

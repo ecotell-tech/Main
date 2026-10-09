@@ -21,6 +21,7 @@ export const ROUTES = Object.freeze({
   FORM_CONFIG:          'admin/form-config',
   TERRITORY_CONFIG:     'admin/territory-config',
   SETTINGS:             'settings',
+  SOIL_TEST:            'soil-test',
 
   // Helper — full absolute path builders
   abs: {
@@ -41,5 +42,6 @@ export const ROUTES = Object.freeze({
     users:              '/app/admin/users',
     onboardUser:        '/app/leadership/onboard-user',
     settings:           '/app/settings',
+    soilTest:           '/app/soil-test',
   },
 });

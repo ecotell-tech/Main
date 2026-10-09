@@ -1501,6 +1501,76 @@ CREATE TABLE sms_gateway_configs (
   COMMENT='Single global row — SMS gateway settings used to send login OTPs';
 
 
+-- 47. MYSOIL_API_CONFIGS
+--     Single global row (id=1): MySoil Partner API base URL + secret bearer
+--     key. Edited by Leadership/Admin in Settings → API Configuration.
+--     The key is only used server-side and is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE mysoil_api_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  base_url            VARCHAR(500)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  base_amount         DECIMAL(10,2)    NOT NULL  DEFAULT 100.00 COMMENT 'Price (INR) of one soil test, shown on the payment step',
+  api_key             VARCHAR(255)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_mac_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — MySoil Partner API connection settings';
+
+
+-- ─────────────────────────────────────────────────────────────
+-- 48. SOIL_TESTS
+--     One row per MySoil soil-test order placed from My Soil Test:
+--     who ordered it, the farmer/field details sent, MySoil's report
+--     id/status and, once completed, the full report JSON (used to
+--     show the result and generate the PDF).
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE soil_tests (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  partner_order_id    VARCHAR(64)      NOT NULL,
+  report_id           VARCHAR(36)          NULL  COMMENT 'MySoil reportId (uuid)',
+  status              VARCHAR(20)      NOT NULL  DEFAULT 'processing' COMMENT 'pending | processing | completed | failed | error',
+  mode                VARCHAR(10)          NULL  COMMENT 'test | live — from the API key prefix',
+  language            VARCHAR(2)       NOT NULL  DEFAULT 'en',
+  crop                VARCHAR(48)          NULL,
+  farmer_name         VARCHAR(160)         NULL,
+  farmer_mobile       VARCHAR(10)          NULL,
+  district            VARCHAR(120)         NULL,
+  taluka              VARCHAR(120)         NULL,
+  village             VARCHAR(120)         NULL,
+  survey_number       VARCHAR(60)          NULL,
+  latitude            DECIMAL(11,8)    NOT NULL,
+  longitude           DECIMAL(11,8)    NOT NULL,
+  area_value          DECIMAL(14,3)        NULL,
+  area_unit           VARCHAR(10)          NULL,
+  payment_reference   VARCHAR(64)          NULL  COMMENT 'UTR / transaction id as entered by the operator (not verified)',
+  amount              DECIMAL(10,2)        NULL  COMMENT 'Price (INR) charged for this test, snapshotted at order time',
+  report_json         JSON                 NULL  COMMENT 'MySoil full Report JSON once completed/failed',
+  request_json        JSON                 NULL  COMMENT 'Exact body sent to MySoil POST /reports',
+  api_http_status     SMALLINT             NULL  COMMENT 'HTTP status of MySoil last answer (NULL = no answer)',
+  api_response        JSON                 NULL  COMMENT 'MySoil last answer as received, or {error: ...}',
+  created_by_user_id  BIGINT UNSIGNED      NULL,
+  completed_at        DATETIME             NULL,
+  created_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_soil_tests_partner_order_id (partner_order_id),
+  KEY ix_soil_tests_created_by (created_by_user_id),
+  KEY ix_soil_tests_created_at (created_at),
+
+  CONSTRAINT fk_soil_tests_created_by
+    FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='MySoil soil-test orders placed from My Soil Test';
+
+
 -- ─────────────────────────────────────────────────────────────
 -- SEED: PERMISSIONS + ROLE_PERMISSIONS
 -- ─────────────────────────────────────────────────────────────

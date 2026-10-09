@@ -42,6 +42,7 @@ const PermissionMatrixPage    = lazy(() => import('@features/admin/PermissionMat
 const FormConfigPage          = lazy(() => import('@features/admin/FormConfigPage/FormConfigPage'));
 const TerritoryConfigPage     = lazy(() => import('@features/admin/TerritoryConfigPage/TerritoryConfigPage'));
 const SmsGatewayConfigPage    = lazy(() => import('@features/manager/SmsGatewayConfigPage/SmsGatewayConfigPage'));
+const SoilTestPage            = lazy(() => import('@features/soilTest/SoilTestPage/SoilTestPage'));
 
 /**
  * @typedef {Object} RouteNavConfig
@@ -128,6 +129,18 @@ export const ROUTE_REGISTRY = [
       icon:    'fas fa-file-import',
       section: 'Main Menu',
       order:   5,
+    },
+  },
+  {
+    path:        'soil-test',
+    component:   SoilTestPage,
+    roles:       [ROLES.AGRONOMIST, ROLES.TEAM_LEAD, ROLES.ADMIN, ROLES.DATA_ENTRY_OPERATOR],
+    permissions: [PERMISSIONS.VIEW_FARMERS],
+    nav: {
+      label:   'My Soil Test',
+      icon:    'fas fa-flask-vial',
+      section: 'Main Menu',
+      order:   6,
     },
   },
   {

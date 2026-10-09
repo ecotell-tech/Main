@@ -6,7 +6,8 @@
       "Bash(node -e ' *)",
       "Bash(grep -E '\\\\.jsx?$')",
       "Bash(python -c ' *)",
-      "Bash(pip install *)"
+      "Bash(pip install *)",
+      "Bash(node -e \"const f=require\\('./src/data/config/formOptions.json'\\);console.log\\(Object.keys\\(f\\), JSON.stringify\\(f.crops\\).slice\\(0,300\\)\\)\")"
     ]
   }
 }

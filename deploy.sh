@@ -2,6 +2,16 @@
 # Production deploy: pull latest code, rebuild, migrate the DB, restart the
 # prod stack. One command does everything needed for a deploy.
 # Usage: ./deploy.sh   (run from the repo root on the VPS)
+#
+# Do NOT run this as `sh deploy.sh` or `sh ./deploy.sh` — explicitly naming a
+# shell that way ignores the #!/usr/bin/env bash line above and forces `sh`
+# to interpret it. On Debian/Ubuntu, `sh` is dash, which doesn't support
+# `set -o pipefail` below and will fail immediately with
+# "Illegal option -o pipefail". This guard re-execs under bash automatically
+# if that happens anyway, so the script self-heals even if invoked wrong.
+if [ -z "${BASH_VERSION:-}" ]; then
+  exec bash "$0" "$@"
+fi
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
