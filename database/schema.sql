@@ -588,6 +588,8 @@ CREATE TABLE farmers (
   KEY        idx_farmers_plan_status      (plan_status),
   KEY        idx_farmers_adoption_score   (adoption_score),
   KEY        idx_farmers_deleted_at       (deleted_at),
+  KEY        idx_farmers_is_draft_created (is_draft, created_at),
+  KEY        idx_farmers_review_status    (review_status),
 
   CONSTRAINT fk_farmers_village
     FOREIGN KEY (village_id)            REFERENCES villages(id) ON DELETE SET NULL,

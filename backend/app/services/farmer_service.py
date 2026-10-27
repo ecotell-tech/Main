@@ -8,7 +8,7 @@ from datetime import date as _date
 from typing import Optional, Sequence
 
 from fastapi import Depends, HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crud import BaseRepository
@@ -81,6 +81,39 @@ class FarmerRepository(BaseRepository[Farmer]):
             )
         ).scalar_one_or_none()
 
+    @staticmethod
+    def _apply_scope(
+        q, *, registered_by_user_id: Optional[int], search: Optional[str],
+        plan_status: Optional[str], is_draft: Optional[bool],
+    ):
+        """Filters shared by the list query and the band-counts aggregate — everything
+        except the band filter itself, which must stay out of the counts query."""
+        if registered_by_user_id is not None:
+            q = q.where(Farmer.registered_by_user_id == registered_by_user_id)
+        if search:
+            term = f"%{search}%"
+            q = q.where(or_(
+                Farmer.name.ilike(term), Farmer.mobile.contains(search),
+                Village.name.ilike(term), Taluka.name.ilike(term), District.name.ilike(term),
+            ))
+        if plan_status:
+            q = q.where(Farmer.plan_status == plan_status)
+        if is_draft is not None:
+            q = q.where(Farmer.is_draft == is_draft)
+        return q
+
+    @staticmethod
+    def _apply_band(q, band: Optional[str]):
+        if band == "high":
+            q = q.where(Farmer.adoption_score >= 70)
+        elif band == "medium":
+            q = q.where(Farmer.adoption_score >= 40, Farmer.adoption_score < 70)
+        elif band == "low":
+            q = q.where(Farmer.adoption_score < 40)
+        elif band == "rejected":
+            q = q.where(Farmer.review_status == "rejected")
+        return q
+
     async def list_with_geography(
         self,
         params: PageParams,
@@ -88,22 +121,32 @@ class FarmerRepository(BaseRepository[Farmer]):
         plan_status: Optional[str] = None,
         registered_by_user_id: Optional[int] = None,
         is_draft: Optional[bool] = None,
+        band: Optional[str] = None,
     ) -> tuple[list[dict], int]:
+        from app.models.associations import FarmerCrop  # local to avoid circular
+        from app.models.master import Crop
+
+        # Primary crop, one correlated lookup per row — same shape as get_detail_with_joins'
+        # crop_sq below, just correlated against the outer Farmer row instead of a fixed id.
+        crop_sq = (
+            select(Crop.name)
+            .join(FarmerCrop, FarmerCrop.crop_id == Crop.id)
+            .where(FarmerCrop.farmer_id == Farmer.id)
+            .limit(1)
+            .scalar_subquery()
+        )
+
         base = _GEO_JOINS(
-            select(*_SUMMARY_COLS, *_GEO_COLS, User.name.label("rep_name"))
+            select(*_SUMMARY_COLS, *_GEO_COLS, User.name.label("rep_name"), crop_sq.label("primary_crop"))
             .where(Farmer.deleted_at.is_(None))
             .order_by(Farmer.created_at.desc())
         ).outerjoin(User, Farmer.registered_by_user_id == User.id)
 
-        if registered_by_user_id is not None:
-            base = base.where(Farmer.registered_by_user_id == registered_by_user_id)
-        if search:
-            term = f"%{search}%"
-            base = base.where(or_(Farmer.name.ilike(term), Farmer.mobile.contains(search)))
-        if plan_status:
-            base = base.where(Farmer.plan_status == plan_status)
-        if is_draft is not None:
-            base = base.where(Farmer.is_draft == is_draft)
+        base = self._apply_scope(
+            base, registered_by_user_id=registered_by_user_id, search=search,
+            plan_status=plan_status, is_draft=is_draft,
+        )
+        base = self._apply_band(base, band)
 
         total = (
             await self.db.execute(select(func.count()).select_from(base.subquery()))
@@ -114,6 +157,34 @@ class FarmerRepository(BaseRepository[Farmer]):
         ).all()
 
         return [dict(r._mapping) for r in rows], total
+
+    async def count_by_band(
+        self,
+        registered_by_user_id: Optional[int] = None,
+        search: Optional[str] = None,
+        plan_status: Optional[str] = None,
+        is_draft: Optional[bool] = None,
+    ) -> dict:
+        """One aggregate query for the readiness-tab counts — never narrowed by band itself,
+        so switching tabs doesn't change what the other tabs' counts show."""
+        q = _GEO_JOINS(
+            select(Farmer.adoption_score.label("adoption_score"), Farmer.review_status.label("review_status"))
+            .where(Farmer.deleted_at.is_(None))
+        )
+        q = self._apply_scope(
+            q, registered_by_user_id=registered_by_user_id, search=search,
+            plan_status=plan_status, is_draft=is_draft,
+        )
+        sq = q.subquery()
+        agg = select(
+            func.count().label("all"),
+            func.sum(case((sq.c.adoption_score >= 70, 1), else_=0)).label("high"),
+            func.sum(case((sq.c.adoption_score.between(40, 69), 1), else_=0)).label("medium"),
+            func.sum(case((sq.c.adoption_score < 40, 1), else_=0)).label("low"),
+            func.sum(case((sq.c.review_status == "rejected", 1), else_=0)).label("rejected"),
+        ).select_from(sq)
+        row = (await self.db.execute(agg)).first()
+        return {k: int(v or 0) for k, v in row._mapping.items()}
 
     async def get_detail_with_joins(self, farmer_id: int) -> Optional[dict]:
         from app.models.associations import FarmerCrop  # local to avoid circular
@@ -199,11 +270,23 @@ class FarmerService:
         search: Optional[str] = None,
         plan_status: Optional[str] = None,
         registered_by_user_id: Optional[int] = None,
+        band: Optional[str] = None,
     ) -> tuple[list[FarmerSummary], int]:
         rows, total = await self.repo.list_with_geography(
-            params, search, plan_status, registered_by_user_id, is_draft=False
+            params, search, plan_status, registered_by_user_id, is_draft=False, band=band,
         )
         return [FarmerSummary.model_validate(r) for r in rows], total
+
+    async def band_counts(
+        self,
+        search: Optional[str] = None,
+        plan_status: Optional[str] = None,
+        registered_by_user_id: Optional[int] = None,
+    ) -> dict:
+        return await self.repo.count_by_band(
+            registered_by_user_id=registered_by_user_id, search=search,
+            plan_status=plan_status, is_draft=False,
+        )
 
     async def list_drafts(
         self,

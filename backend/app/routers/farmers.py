@@ -46,22 +46,25 @@ _PHOTO_CAPTIONS     = {
 @router.get("", response_model=FarmerListResponse)
 async def list_farmers(
     params:       PageParams    = Depends(page_params),
-    search:       Optional[str] = Query(None, description="Search by name or mobile"),
+    search:       Optional[str] = Query(None, description="Search by name, mobile or village/taluka/district"),
     plan_status:  Optional[str] = Query(None, description="Filter by plan_status"),
+    band:         Optional[str] = Query(None, pattern="^(high|medium|low|rejected)$", description="Adoption-readiness tab"),
     service:      FarmerService = Depends(get_farmer_service),
     current_user: User          = Depends(require_permission("view_farmers")),
 ):
     own_only = current_user.role.name in _SELF_SCOPED_ROLES
+    owner_id = current_user.id if own_only else None
     rows, total = await service.list(
-        params, search, plan_status,
-        registered_by_user_id=current_user.id if own_only else None,
+        params, search, plan_status, registered_by_user_id=owner_id, band=band,
     )
+    counts = await service.band_counts(search, plan_status, registered_by_user_id=owner_id)
     return FarmerListResponse(
         farmers=list(rows),
         total=total,
         page=params.page,
         limit=params.limit,
         pages=params.total_pages(total),
+        counts=counts,
     )
 
 

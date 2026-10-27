@@ -191,6 +191,7 @@ class FarmerSummary(BaseModel):
     next_visit_date: Optional[date] = None
     avatar_gradient: Optional[str] = None
     created_at:      datetime
+    primary_crop:    Optional[str] = None
     # Review workflow
     review_status:          str = "pending_review"
     rejection_reason:       Optional[str] = None
@@ -258,12 +259,23 @@ class FarmerDetail(FarmerSummary):
     crops:         List[str] = []
 
 
+class FarmerBandCounts(BaseModel):
+    """Adoption-readiness tab counts — scoped the same as the list (ownership, non-draft),
+    but never narrowed by the band/search/plan_status filters themselves."""
+    all:      int = 0
+    high:     int = 0
+    medium:   int = 0
+    low:      int = 0
+    rejected: int = 0
+
+
 class FarmerListResponse(BaseModel):
     farmers: list[FarmerSummary]
     total:   int
     page:    int
     limit:   int
     pages:   int
+    counts:  FarmerBandCounts
 
 
 class MobileCheckResponse(BaseModel):

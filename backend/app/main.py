@@ -210,6 +210,14 @@ _ADD_SOIL_SHARE_TOKEN_EXPIRES  = text("ALTER TABLE soil_tests ADD COLUMN report_
 _ADD_SOIL_SHARED_AT            = text("ALTER TABLE soil_tests ADD COLUMN report_shared_at DATETIME NULL")
 _ADD_SOIL_SHARE_STATUS         = text("ALTER TABLE soil_tests ADD COLUMN report_share_status JSON NULL")
 
+# Migration 023 — farmers list indexes (is_draft+created_at filter/sort, review_status filter)
+_ADD_FARMERS_IS_DRAFT_CREATED_INDEX = text(
+    "ALTER TABLE farmers ADD INDEX idx_farmers_is_draft_created (is_draft, created_at)"
+)
+_ADD_FARMERS_REVIEW_STATUS_INDEX = text(
+    "ALTER TABLE farmers ADD INDEX idx_farmers_review_status (review_status)"
+)
+
 # Migration 012 — Crop Master activate/deactivate
 _ADD_CROP_IS_ACTIVE = text(
     "ALTER TABLE crops ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1"
@@ -313,6 +321,8 @@ async def lifespan(app: FastAPI):
         (_ADD_SOIL_SHARE_TOKEN_EXPIRES, "soil_tests.report_share_token_expires_at column"),
         (_ADD_SOIL_SHARED_AT,           "soil_tests.report_shared_at column"),
         (_ADD_SOIL_SHARE_STATUS,        "soil_tests.report_share_status column"),
+        (_ADD_FARMERS_IS_DRAFT_CREATED_INDEX, "farmers.idx_farmers_is_draft_created index"),
+        (_ADD_FARMERS_REVIEW_STATUS_INDEX,    "farmers.idx_farmers_review_status index"),
         (_ADD_CROP_IS_ACTIVE,          "crops.is_active column"),
         (_ADD_AADHAAR_ENCRYPTED,       "farmers.aadhaar_encrypted column"),
         (_ADD_BANK_ACCOUNT_ENCRYPTED,  "farmers.bank_account_encrypted column"),
