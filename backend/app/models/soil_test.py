@@ -35,8 +35,19 @@ class SoilTest(Base):
     longitude      = Column(Numeric(11, 8), nullable=False)
     area_value     = Column(Numeric(14, 3), nullable=True)
     area_unit      = Column(String(10), nullable=True)
-    payment_reference = Column(String(64), nullable=True)   # UTR / transaction id as entered by the operator (not verified)
+    payment_reference = Column(String(64), nullable=True)   # Razorpay payment id (verified) — see razorpay_payment_id below
     amount            = Column(Numeric(10, 2), nullable=True)  # price (INR) charged for this test, snapshotted when the order was placed
+
+    # Razorpay payment — signature-verified server-side before the row is saved (see routers/soil_test.py)
+    razorpay_order_id   = Column(String(64), nullable=True)
+    razorpay_payment_id = Column(String(64), nullable=True)
+    razorpay_signature  = Column(String(128), nullable=True)
+
+    # WhatsApp report-link sharing — token regenerated fresh on every Share click (old links stop working)
+    report_share_token            = Column(String(64), nullable=True, unique=True)
+    report_share_token_expires_at = Column(DateTime, nullable=True)
+    report_shared_at              = Column(DateTime, nullable=True)
+    report_share_status           = Column(JSON, nullable=True)  # last WhatsApp API response, or {"error": ...}
 
     # MySoil's full Report JSON — set once the report completes
     report_json = Column(JSON, nullable=True)

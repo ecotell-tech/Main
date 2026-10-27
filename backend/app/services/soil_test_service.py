@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime
+import secrets
+from datetime import datetime, timedelta
 from typing import Any, Optional
 
 from fastapi import Depends
@@ -15,6 +16,9 @@ from app.models.soil_test import SoilTest
 
 # Roles that can see every user's soil tests; everyone else sees only their own.
 VIEW_ALL_ROLES = {"manager", "admin"}
+
+# A share link stays valid for this long after each (re)share.
+SHARE_TOKEN_VALIDITY = timedelta(days=30)
 
 
 def _parse_dt(value: Optional[str]) -> Optional[datetime]:
@@ -38,6 +42,15 @@ class SoilTestRepository(BaseRepository[SoilTest]):
         result = await self.db.execute(select(SoilTest).where(SoilTest.partner_order_id == partner_order_id))
         return result.scalar_one_or_none()
 
+    async def get_by_share_token(self, token: str) -> SoilTest | None:
+        result = await self.db.execute(
+            select(SoilTest).where(
+                SoilTest.report_share_token == token,
+                SoilTest.report_share_token_expires_at > func.now(),
+            )
+        )
+        return result.scalar_one_or_none()
+
 
 class SoilTestService:
     def __init__(self, db: AsyncSession) -> None:
@@ -49,7 +62,9 @@ class SoilTestService:
         return user.role.name in VIEW_ALL_ROLES or row.created_by_user_id == user.id
 
     async def begin_order(
-        self, order: dict[str, Any], mode: Optional[str], user: User, amount: Optional[Any] = None
+        self, order: dict[str, Any], mode: Optional[str], user: User, amount: Optional[Any] = None,
+        razorpay_order_id: Optional[str] = None, razorpay_payment_id: Optional[str] = None,
+        razorpay_signature: Optional[str] = None,
     ) -> SoilTest:
         """Save the order *before* MySoil is called, so it exists (and shows in the list) whatever happens next."""
         loc, farmer, area = order["location"], order.get("farmer") or {}, order.get("area") or {}
@@ -78,6 +93,11 @@ class SoilTestService:
         )
         if amount is not None and (existing is None or existing.amount is None):
             fields["amount"] = amount  # the price that applied when this order was placed
+        if razorpay_order_id is not None:
+            fields["razorpay_order_id"] = razorpay_order_id
+            fields["razorpay_payment_id"] = razorpay_payment_id
+            fields["razorpay_signature"] = razorpay_signature
+            fields["payment_reference"] = razorpay_payment_id
         if existing:  # an earlier attempt that never got an accepted answer — same owner, refreshed details
             return await self.repo.update(existing, **fields)
         obj = await self.repo.create(partner_order_id=order["partnerOrderId"], created_by_user_id=user.id, **fields)
@@ -111,6 +131,25 @@ class SoilTestService:
         fields: dict[str, Any] = {"api_http_status": None, "api_response": {"error": message}}
         if not row.report_id:
             fields["status"] = "error"
+        return await self.repo.update(row, **fields)
+
+    async def start_share(self, row: SoilTest) -> tuple[SoilTest, str]:
+        """Mint a fresh share token (replacing any earlier one, so old links stop working)."""
+        token = secrets.token_urlsafe(32)
+        row = await self.repo.update(
+            row,
+            report_share_token=token,
+            report_share_token_expires_at=datetime.utcnow() + SHARE_TOKEN_VALIDITY,
+        )
+        return row, token
+
+    async def apply_share_result(self, row: SoilTest, response: dict) -> SoilTest:
+        """Store what WhatsApp answered (or the connection error) — stamps report_shared_at on success only."""
+        from app.services.whatsapp_service import is_success  # local: avoid a service-to-service import cycle
+
+        fields: dict[str, Any] = {"report_share_status": response}
+        if is_success(response):
+            fields["report_shared_at"] = datetime.utcnow()
         return await self.repo.update(row, **fields)
 
     async def apply_report(self, row: SoilTest, report: dict) -> SoilTest:

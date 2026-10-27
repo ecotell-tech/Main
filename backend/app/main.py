@@ -14,7 +14,7 @@ from app.database import engine, Base
 from app.routers import (
     auth, farmers, visits, dashboard, reports, admin, geography, plans, master,
     form_config, sms_gateway_config, territory, system_backup, notification_preference,
-    mysoil_api_config, soil_test,
+    mysoil_api_config, soil_test, razorpay_config, whatsapp_config, public_soil_test,
 )
 
 # Ensure base upload directory exists at startup.
@@ -167,6 +167,49 @@ _ADD_MYSOIL_BASE_AMOUNT = text(
 # Migration 020 — amount charged per soil test order (snapshot of the base amount)
 _ADD_SOIL_AMOUNT = text("ALTER TABLE soil_tests ADD COLUMN amount DECIMAL(10,2) NULL")
 
+# Migration 021 — Razorpay payment gateway config (single global row) + soil_tests payment proof columns
+_CREATE_RAZORPAY_CONFIGS = text("""
+    CREATE TABLE IF NOT EXISTS razorpay_configs (
+        id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+        key_id              VARCHAR(255)     NOT NULL  DEFAULT '',
+        is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+        key_secret          VARCHAR(255)         NULL,
+        updated_by_user_id  BIGINT UNSIGNED      NULL,
+        created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+        updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        CONSTRAINT fk_rzpc_updated_by
+            FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB
+""")
+_ADD_SOIL_RAZORPAY_ORDER_ID   = text("ALTER TABLE soil_tests ADD COLUMN razorpay_order_id VARCHAR(64) NULL")
+_ADD_SOIL_RAZORPAY_PAYMENT_ID = text("ALTER TABLE soil_tests ADD COLUMN razorpay_payment_id VARCHAR(64) NULL")
+_ADD_SOIL_RAZORPAY_SIGNATURE  = text("ALTER TABLE soil_tests ADD COLUMN razorpay_signature VARCHAR(128) NULL")
+
+# Migration 022 — WhatsApp Business API config (single global row) + soil_tests report-share columns
+_CREATE_WHATSAPP_CONFIGS = text("""
+    CREATE TABLE IF NOT EXISTS whatsapp_configs (
+        id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+        phone_number_id     VARCHAR(64)      NOT NULL  DEFAULT '',
+        template_name       VARCHAR(120)     NOT NULL  DEFAULT '',
+        template_language   VARCHAR(10)      NOT NULL  DEFAULT 'en',
+        portal_base_url     VARCHAR(500)     NOT NULL  DEFAULT '',
+        is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+        access_token        VARCHAR(500)         NULL,
+        updated_by_user_id  BIGINT UNSIGNED      NULL,
+        created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+        updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        PRIMARY KEY (id),
+        CONSTRAINT fk_wac_updated_by
+            FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    ) ENGINE=InnoDB
+""")
+_ADD_SOIL_SHARE_TOKEN          = text("ALTER TABLE soil_tests ADD COLUMN report_share_token VARCHAR(64) NULL")
+_ADD_SOIL_SHARE_TOKEN_UNIQUE   = text("ALTER TABLE soil_tests ADD UNIQUE KEY uq_soil_tests_report_share_token (report_share_token)")
+_ADD_SOIL_SHARE_TOKEN_EXPIRES  = text("ALTER TABLE soil_tests ADD COLUMN report_share_token_expires_at DATETIME NULL")
+_ADD_SOIL_SHARED_AT            = text("ALTER TABLE soil_tests ADD COLUMN report_shared_at DATETIME NULL")
+_ADD_SOIL_SHARE_STATUS         = text("ALTER TABLE soil_tests ADD COLUMN report_share_status JSON NULL")
+
 # Migration 012 — Crop Master activate/deactivate
 _ADD_CROP_IS_ACTIVE = text(
     "ALTER TABLE crops ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1"
@@ -260,6 +303,16 @@ async def lifespan(app: FastAPI):
         (_ADD_SOIL_API_RESPONSE,       "soil_tests.api_response column"),
         (_ADD_MYSOIL_BASE_AMOUNT,      "mysoil_api_configs.base_amount column"),
         (_ADD_SOIL_AMOUNT,             "soil_tests.amount column"),
+        (_CREATE_RAZORPAY_CONFIGS,     "razorpay_configs table"),
+        (_ADD_SOIL_RAZORPAY_ORDER_ID,   "soil_tests.razorpay_order_id column"),
+        (_ADD_SOIL_RAZORPAY_PAYMENT_ID, "soil_tests.razorpay_payment_id column"),
+        (_ADD_SOIL_RAZORPAY_SIGNATURE,  "soil_tests.razorpay_signature column"),
+        (_CREATE_WHATSAPP_CONFIGS,      "whatsapp_configs table"),
+        (_ADD_SOIL_SHARE_TOKEN,         "soil_tests.report_share_token column"),
+        (_ADD_SOIL_SHARE_TOKEN_UNIQUE,  "soil_tests.report_share_token unique index"),
+        (_ADD_SOIL_SHARE_TOKEN_EXPIRES, "soil_tests.report_share_token_expires_at column"),
+        (_ADD_SOIL_SHARED_AT,           "soil_tests.report_shared_at column"),
+        (_ADD_SOIL_SHARE_STATUS,        "soil_tests.report_share_status column"),
         (_ADD_CROP_IS_ACTIVE,          "crops.is_active column"),
         (_ADD_AADHAAR_ENCRYPTED,       "farmers.aadhaar_encrypted column"),
         (_ADD_BANK_ACCOUNT_ENCRYPTED,  "farmers.bank_account_encrypted column"),
@@ -347,6 +400,9 @@ app.include_router(form_config.router, prefix="/form-config", tags=["Form Config
 app.include_router(sms_gateway_config.router, prefix="/settings/sms-gateway", tags=["Settings"])
 app.include_router(soil_test.router, prefix="/soil-test", tags=["Soil Test"])
 app.include_router(mysoil_api_config.router, prefix="/settings/mysoil-api", tags=["Settings"])
+app.include_router(razorpay_config.router, prefix="/settings/razorpay-config", tags=["Settings"])
+app.include_router(whatsapp_config.router, prefix="/settings/whatsapp-config", tags=["Settings"])
+app.include_router(public_soil_test.router, prefix="/public", tags=["Public"])
 app.include_router(territory.router, prefix="/territory-assignments", tags=["Territory"])
 app.include_router(system_backup.router, prefix="/admin/backups", tags=["Admin"])
 app.include_router(notification_preference.router, prefix="/settings/notifications", tags=["Settings"])

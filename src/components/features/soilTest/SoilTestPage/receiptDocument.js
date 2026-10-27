@@ -6,8 +6,8 @@
  * Devanagari in farmer / village names prints correctly. Everything is HTML-escaped and the page
  * carries a strict CSP.
  *
- * The UTR is exactly what the operator typed at the payment step — nothing verifies it against a
- * bank — and the receipt says so instead of claiming the payment was confirmed.
+ * The payment is a Razorpay payment id, verified server-side (signature check) before the order
+ * was ever sent to MySoil — the receipt states this instead of the old "not verified" UTR wording.
  */
 import { APP_CONFIG } from '@constants/appConfig';
 import { loadLogoDataUrl } from './reportDocument';
@@ -18,8 +18,6 @@ const esc = (v) =>
 const dash = (v) => (v === undefined || v === null || v === '' ? '—' : esc(v));
 
 const COMPANY = `${APP_CONFIG.brand.name} ${APP_CONFIG.brand.tagline}`.trim(); // "Pruthashakti Kisan Kalyan Mission"
-const UPI_ID    = import.meta.env.VITE_UPI_ID         || 'profitportal@upi';
-const UPI_PAYEE = import.meta.env.VITE_UPI_PAYEE_NAME || COMPANY;
 
 /** The API sends naive UTC timestamps; mark them as UTC so they print in local time. */
 function when(iso) {
@@ -67,7 +65,7 @@ const EMBLEM = `<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" hei
 export function buildReceiptHtml(r, opts = {}) {
   const logo = opts.logo ?? null;
   const hasAmount = r.amount !== null && r.amount !== undefined;
-  const hasUtr = !!r.payment_reference;
+  const hasPayment = !!r.razorpay_payment_id;
   const loc = r.location ?? {};
   const place = [loc.village, loc.taluka, loc.district].filter(Boolean).join(', ');
   const purpose = `Satellite-based soil health test — 12 soil parameters and ${r.crop ? `${r.crop} ` : ''}fertiliser recommendation`;
@@ -75,9 +73,9 @@ export function buildReceiptHtml(r, opts = {}) {
 
   const kv = (rows) => rows.map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${dash(v)}</b></div>`).join('');
 
-  const status = hasUtr
-    ? { cls: 'ok', title: 'Payment reference recorded', note: 'UPI · UTR entered by the operator. Not verified against the bank statement.' }
-    : { cls: 'warn', title: 'Payment not collected', note: 'The order was placed without a payment reference (payment step skipped).' };
+  const status = hasPayment
+    ? { cls: 'ok', title: 'Payment verified', note: 'Paid via Razorpay — payment signature verified before the order was placed.' }
+    : { cls: 'warn', title: 'Payment not collected', note: 'The order was placed without a verified payment record.' };
 
   return `<!doctype html>
 <html lang="en">
@@ -153,9 +151,9 @@ export function buildReceiptHtml(r, opts = {}) {
       <section class="cols">
         <div class="card">
           <h2>Payment details</h2>
-          ${kv([['Payment mode', hasUtr ? 'UPI' : 'Not collected'], ['UTR / transaction ID', r.payment_reference],
-                ['Paid to', hasUtr ? `${UPI_PAYEE} (${UPI_ID})` : ''], ['Amount', hasAmount ? inr(r.amount) : ''],
-                ['Currency', r.currency || 'INR'], ['Verification', hasUtr ? 'Not verified' : '—']])}
+          ${kv([['Payment mode', hasPayment ? 'Razorpay' : 'Not collected'], ['Razorpay payment ID', r.razorpay_payment_id],
+                ['Paid to', hasPayment ? COMPANY : ''], ['Amount', hasAmount ? inr(r.amount) : ''],
+                ['Currency', r.currency || 'INR'], ['Verification', hasPayment ? 'Verified (signature checked)' : '—']])}
         </div>
         <div class="card">
           <h2>Captured by</h2>
@@ -166,8 +164,8 @@ export function buildReceiptHtml(r, opts = {}) {
 
       <div class="notes">
         <b>Notes</b>
-        <p>This is a computer-generated receipt and does not require a signature. The UTR above is recorded as entered at the time of the order;
-        please reconcile it with the bank / UPI statement. Soil values in the report are satellite-based estimates and are advisory.</p>
+        <p>This is a computer-generated receipt and does not require a signature. The payment above was made via Razorpay and its signature was
+        verified by the server before the order was placed. Soil values in the report are satellite-based estimates and are advisory.</p>
       </div>
     </div>
 

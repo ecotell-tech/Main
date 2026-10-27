@@ -7,6 +7,8 @@ import { ROLES }        from '@constants/roles';
 import FORM_OPTIONS   from '@data/config/formOptions.json';
 import { getNotificationPreferences, updateNotificationPreferences } from '@services/notificationPreferenceService';
 import { getMysoilApiConfig, saveMysoilApiConfig, testMysoilApiCall } from '@services/mysoilApiService';
+import { getRazorpayConfig, saveRazorpayConfig } from '@services/razorpayConfigService';
+import { getWhatsappConfig, saveWhatsappConfig } from '@services/whatsappConfigService';
 
 const NOTIF_OPTIONS = FORM_OPTIONS.notificationOptions;
 
@@ -24,6 +26,8 @@ const TABS = [
   { id: 'security',      label: 'Security',       icon: 'fas fa-lock'         },
   { id: 'notifications', label: 'Notifications',  icon: 'fas fa-bell'         },
   { id: 'api',           label: 'API Configuration', icon: 'fas fa-plug', roles: [ROLES.MANAGER, ROLES.ADMIN] },
+  { id: 'payment',       label: 'Payment Gateway', icon: 'fas fa-indian-rupee-sign', roles: [ROLES.MANAGER] },
+  { id: 'whatsapp',      label: 'WhatsApp Sharing', icon: 'fab fa-whatsapp', roles: [ROLES.MANAGER] },
 ];
 
 // Opens in a new tab instead of switching panels — kept visually identical
@@ -647,6 +651,301 @@ function ApiConfigPanel() {
   );
 }
 
+// ── Payment Gateway (Razorpay) ────────────────────────────────────────────────
+
+function RazorpayConfigPanel() {
+  const { showToast } = useToast();
+
+  const [loading, setLoading] = useState(true);
+  const [saving,  setSaving]  = useState(false);
+  const [saved,   setSaved]   = useState(null);          // last config from server
+  const [form,    setForm]    = useState({ keyId: '', keySecret: '', isActive: false });
+  const [showSecret, setShowSecret] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getRazorpayConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setSaved(cfg);
+        setForm({ keyId: cfg.keyId || '', keySecret: '', isActive: cfg.isActive });
+      })
+      .catch((err) => { if (!cancelled) showToast(err.message || 'Failed to load payment gateway configuration.', 'error'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleSave() {
+    const keyId = form.keyId.trim();
+    if (keyId && !/^rzp_(test|live)_/.test(keyId)) {
+      showToast('Key ID must start with rzp_test_ or rzp_live_', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      // Only send the secret if the user typed one — blank keeps the stored secret.
+      await saveRazorpayConfig({
+        keyId,
+        isActive: form.isActive,
+        ...(form.keySecret.trim() ? { keySecret: form.keySecret.trim() } : {}),
+      });
+      const cfg = await getRazorpayConfig();
+      setSaved(cfg);
+      setForm({ keyId: cfg.keyId || '', keySecret: '', isActive: cfg.isActive });
+      showToast('Payment gateway configuration saved.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to save payment gateway configuration.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
+        <i className="fas fa-spinner fa-spin mr-2" />Loading payment gateway configuration…
+      </div>
+    );
+  }
+
+  const inputCls = 'w-full h-9 px-3 rounded-lg border border-input bg-card text-sm focus:outline-none focus:ring-1 focus:ring-ring';
+
+  return (
+    <div className="space-y-6">
+      <SectionTitle sub="Razorpay credentials used to collect payment for soil tests. The secret stays on the server and is never shown in full.">
+        Payment Gateway
+      </SectionTitle>
+
+      <div className="space-y-4 max-w-xl">
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">
+            Key ID
+            {saved?.mode && (
+              <span className={`ml-2 px-1.5 py-0.5 rounded text-[0.6rem] font-bold uppercase ${saved.mode === 'live' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
+                {saved.mode} mode
+              </span>
+            )}
+          </label>
+          <input
+            type="text"
+            value={form.keyId}
+            onChange={(e) => setForm((f) => ({ ...f, keyId: e.target.value }))}
+            placeholder="rzp_test_… or rzp_live_…"
+            autoComplete="off"
+            className={inputCls}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Key Secret</label>
+          <div className="relative flex items-center">
+            <input
+              type={showSecret ? 'text' : 'password'}
+              value={form.keySecret}
+              onChange={(e) => setForm((f) => ({ ...f, keySecret: e.target.value }))}
+              placeholder={saved?.hasKeySecret ? `${saved.keySecretMasked} (leave blank to keep)` : 'Enter the key secret'}
+              autoComplete="off"
+              className={`${inputCls} pr-9`}
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowSecret((s) => !s)}
+              className="absolute right-2.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <i className={`fas fa-eye${showSecret ? '-slash' : ''} text-xs`} />
+            </button>
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.isActive}
+            onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
+            className="w-4 h-4 accent-green-700"
+          />
+          Enabled
+        </label>
+
+        <Button variant="primary" onClick={handleSave} disabled={saving}>
+          {saving ? <><i className="fas fa-spinner fa-spin mr-2" />Saving…</> : <><i className="fas fa-save mr-2" />Save</>}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+// ── WhatsApp Sharing (WhatsApp Business Cloud API) ────────────────────────────
+
+function WhatsAppConfigPanel() {
+  const { showToast } = useToast();
+
+  const [loading, setLoading] = useState(true);
+  const [saving,  setSaving]  = useState(false);
+  const [saved,   setSaved]   = useState(null);          // last config from server
+  const [form,    setForm]    = useState({
+    phoneNumberId: '', accessToken: '', templateName: '', templateLanguage: 'en', portalBaseUrl: '', isActive: false,
+  });
+  const [showToken, setShowToken] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getWhatsappConfig()
+      .then((cfg) => {
+        if (cancelled) return;
+        setSaved(cfg);
+        setForm({
+          phoneNumberId: cfg.phoneNumberId || '', accessToken: '', templateName: cfg.templateName || '',
+          templateLanguage: cfg.templateLanguage || 'en', portalBaseUrl: cfg.portalBaseUrl || '', isActive: cfg.isActive,
+        });
+      })
+      .catch((err) => { if (!cancelled) showToast(err.message || 'Failed to load WhatsApp configuration.', 'error'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function handleSave() {
+    if (form.portalBaseUrl.trim() && !form.portalBaseUrl.trim().startsWith('https://')) {
+      showToast('Portal URL must start with https://', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      // Only send the token if the user typed one — blank keeps the stored token.
+      await saveWhatsappConfig({
+        phoneNumberId: form.phoneNumberId.trim(),
+        templateName: form.templateName.trim(),
+        templateLanguage: form.templateLanguage.trim() || 'en',
+        portalBaseUrl: form.portalBaseUrl.trim(),
+        isActive: form.isActive,
+        ...(form.accessToken.trim() ? { accessToken: form.accessToken.trim() } : {}),
+      });
+      const cfg = await getWhatsappConfig();
+      setSaved(cfg);
+      setForm({
+        phoneNumberId: cfg.phoneNumberId || '', accessToken: '', templateName: cfg.templateName || '',
+        templateLanguage: cfg.templateLanguage || 'en', portalBaseUrl: cfg.portalBaseUrl || '', isActive: cfg.isActive,
+      });
+      showToast('WhatsApp configuration saved.', 'success');
+    } catch (err) {
+      showToast(err.message || 'Failed to save WhatsApp configuration.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12 text-muted-foreground text-sm">
+        <i className="fas fa-spinner fa-spin mr-2" />Loading WhatsApp configuration…
+      </div>
+    );
+  }
+
+  const inputCls = 'w-full h-9 px-3 rounded-lg border border-input bg-card text-sm focus:outline-none focus:ring-1 focus:ring-ring';
+
+  return (
+    <div className="space-y-6">
+      <SectionTitle sub="WhatsApp Business (Cloud API) credentials used to share soil test report links with farmers. The access token stays on the server and is never shown in full.">
+        WhatsApp Sharing
+      </SectionTitle>
+
+      <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg bg-blue-50 border border-blue-100 text-xs text-blue-700">
+        <i className="fas fa-circle-info shrink-0 mt-0.5" />
+        The approved WhatsApp template must have exactly 2 body variables, in order: the farmer's name, then the report link.
+      </div>
+
+      <div className="space-y-4 max-w-xl">
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Phone Number ID</label>
+          <input
+            type="text"
+            value={form.phoneNumberId}
+            onChange={(e) => setForm((f) => ({ ...f, phoneNumberId: e.target.value }))}
+            placeholder="e.g. 109876543210987"
+            autoComplete="off"
+            className={inputCls}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Access Token</label>
+          <div className="relative flex items-center">
+            <input
+              type={showToken ? 'text' : 'password'}
+              value={form.accessToken}
+              onChange={(e) => setForm((f) => ({ ...f, accessToken: e.target.value }))}
+              placeholder={saved?.hasAccessToken ? `${saved.accessTokenMasked} (leave blank to keep)` : 'System User permanent access token'}
+              autoComplete="off"
+              className={`${inputCls} pr-9`}
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowToken((s) => !s)}
+              className="absolute right-2.5 text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <i className={`fas fa-eye${showToken ? '-slash' : ''} text-xs`} />
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-[1fr_8rem] gap-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1.5 text-foreground">Template name</label>
+            <input
+              type="text"
+              value={form.templateName}
+              onChange={(e) => setForm((f) => ({ ...f, templateName: e.target.value }))}
+              placeholder="e.g. soil_report_ready"
+              autoComplete="off"
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold mb-1.5 text-foreground">Language</label>
+            <input
+              type="text"
+              value={form.templateLanguage}
+              onChange={(e) => setForm((f) => ({ ...f, templateLanguage: e.target.value }))}
+              placeholder="en"
+              autoComplete="off"
+              className={inputCls}
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Portal URL</label>
+          <input
+            type="url"
+            value={form.portalBaseUrl}
+            onChange={(e) => setForm((f) => ({ ...f, portalBaseUrl: e.target.value }))}
+            placeholder="https://portal.example.org"
+            className={inputCls}
+          />
+          <p className="text-xs text-muted-foreground mt-1.5">Used to build the report link sent to farmers.</p>
+        </div>
+
+        <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer">
+          <input
+            type="checkbox"
+            checked={form.isActive}
+            onChange={(e) => setForm((f) => ({ ...f, isActive: e.target.checked }))}
+            className="w-4 h-4 accent-green-700"
+          />
+          Enabled
+        </label>
+
+        <Button variant="primary" onClick={handleSave} disabled={saving}>
+          {saving ? <><i className="fas fa-spinner fa-spin mr-2" />Saving…</> : <><i className="fas fa-save mr-2" />Save</>}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 // ── App update banner (Android shell only) ──────────────────────────────────
 // The Android app is sideloaded, not distributed via Play Store, so it checks
 // for its own updates. window.AndroidUpdater is injected by MainActivity.java
@@ -735,6 +1034,8 @@ export default function SettingsPage() {
     security:      <SecurityPanel changePassword={changePassword} />,
     notifications: <NotificationsPanel />,
     api:           <ApiConfigPanel />,
+    payment:       <RazorpayConfigPanel />,
+    whatsapp:      <WhatsAppConfigPanel />,
   };
 
   const visibleTabs = TABS.filter(t => !t.roles || t.roles.includes(currentUser?.role));

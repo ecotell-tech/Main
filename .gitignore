@@ -37,6 +37,9 @@ pip-wheel-metadata/
 # Uploads & user-generated files
 uploads/
 
+# Database backups written by deploy.sh — never commit a multi-GB SQL dump
+backups/
+
 # IDEs and editors
 .vscode/
 .idea/

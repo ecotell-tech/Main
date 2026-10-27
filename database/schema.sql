@@ -1525,6 +1525,29 @@ CREATE TABLE mysoil_api_configs (
 
 
 -- ─────────────────────────────────────────────────────────────
+-- 48a. RAZORPAY_CONFIGS
+--     Single global row (id=1): Razorpay key id (public) + secret key
+--     (server-side only). Edited by Leadership only, in Settings →
+--     Payment Gateway. The secret is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE razorpay_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  key_id              VARCHAR(255)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  key_secret          VARCHAR(255)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_rzpc_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — Razorpay payment gateway connection settings';
+
+
+-- ─────────────────────────────────────────────────────────────
 -- 48. SOIL_TESTS
 --     One row per MySoil soil-test order placed from My Soil Test:
 --     who ordered it, the farmer/field details sent, MySoil's report
@@ -1549,12 +1572,19 @@ CREATE TABLE soil_tests (
   longitude           DECIMAL(11,8)    NOT NULL,
   area_value          DECIMAL(14,3)        NULL,
   area_unit           VARCHAR(10)          NULL,
-  payment_reference   VARCHAR(64)          NULL  COMMENT 'UTR / transaction id as entered by the operator (not verified)',
+  payment_reference   VARCHAR(64)          NULL  COMMENT 'Razorpay payment id (verified) — see razorpay_payment_id',
   amount              DECIMAL(10,2)        NULL  COMMENT 'Price (INR) charged for this test, snapshotted at order time',
+  razorpay_order_id   VARCHAR(64)          NULL,
+  razorpay_payment_id VARCHAR(64)          NULL,
+  razorpay_signature  VARCHAR(128)         NULL  COMMENT 'Signature verified server-side before the order was saved',
   report_json         JSON                 NULL  COMMENT 'MySoil full Report JSON once completed/failed',
   request_json        JSON                 NULL  COMMENT 'Exact body sent to MySoil POST /reports',
   api_http_status     SMALLINT             NULL  COMMENT 'HTTP status of MySoil last answer (NULL = no answer)',
   api_response        JSON                 NULL  COMMENT 'MySoil last answer as received, or {error: ...}',
+  report_share_token            VARCHAR(64)  NULL  COMMENT 'Opaque token for the public report link — regenerated on every Share',
+  report_share_token_expires_at DATETIME     NULL,
+  report_shared_at              DATETIME     NULL  COMMENT 'Last successful WhatsApp send time',
+  report_share_status           JSON         NULL  COMMENT 'Last WhatsApp API response, or {error: ...}',
   created_by_user_id  BIGINT UNSIGNED      NULL,
   completed_at        DATETIME             NULL,
   created_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP,
@@ -1562,6 +1592,7 @@ CREATE TABLE soil_tests (
 
   PRIMARY KEY (id),
   UNIQUE KEY uq_soil_tests_partner_order_id (partner_order_id),
+  UNIQUE KEY uq_soil_tests_report_share_token (report_share_token),
   KEY ix_soil_tests_created_by (created_by_user_id),
   KEY ix_soil_tests_created_at (created_at),
 
@@ -1569,6 +1600,33 @@ CREATE TABLE soil_tests (
     FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB
   COMMENT='MySoil soil-test orders placed from My Soil Test';
+
+
+-- ─────────────────────────────────────────────────────────────
+-- 49. WHATSAPP_CONFIGS
+--     Single global row (id=1): WhatsApp Business (Cloud API) phone
+--     number id + access token + template name, used to share soil
+--     test report links. Edited by Leadership only, in Settings →
+--     WhatsApp Sharing. The access token is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE whatsapp_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  phone_number_id     VARCHAR(64)      NOT NULL  DEFAULT '',
+  template_name       VARCHAR(120)     NOT NULL  DEFAULT '',
+  template_language   VARCHAR(10)      NOT NULL  DEFAULT 'en',
+  portal_base_url     VARCHAR(500)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  access_token        VARCHAR(500)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_wac_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — WhatsApp Business API connection settings';
 
 
 -- ─────────────────────────────────────────────────────────────

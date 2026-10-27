@@ -193,6 +193,46 @@ export async function loadLogoDataUrl(src = '/assets/images/logo.jpeg') {
   return logoCache;
 }
 
+/**
+ * Crop photo as a small data: URI. Looks for /assets/images/crops/<crop-slug>.(jpg|png|webp), e.g.
+ * "Soybean" → soybean.jpg. Returns null when there is no photo, and the report draws a seedling badge instead.
+ */
+const cropCache = new Map();
+export async function loadCropImageDataUrl(crop, base = '/assets/images/crops') {
+  const slug = String(crop ?? '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  if (!slug) return null;
+  if (cropCache.has(slug)) return cropCache.get(slug);
+  let out = null;
+  for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
+    try {
+      const res = await fetch(`${base}/${slug}.${ext}`);
+      const blob = res.ok ? await res.blob() : null;
+      if (!blob || !blob.type.startsWith('image/')) continue; // dev server answers 200 + index.html for missing files
+      const url = URL.createObjectURL(blob);
+      const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = url; });
+      URL.revokeObjectURL(url);
+      const size = 240, side = Math.min(img.width, img.height);
+      const c = document.createElement('canvas'); c.width = size; c.height = size;
+      c.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+      out = c.toDataURL('image/jpeg', 0.9);
+      break;
+    } catch { /* try next extension */ }
+  }
+  cropCache.set(slug, out);
+  return out;
+}
+
+const SEEDLING = `<svg viewBox="0 0 48 48" aria-hidden="true">
+  <rect width="48" height="48" fill="#e7f3ea"/>
+  <path d="M24 34V21" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>
+  <path d="M24 25c0-5.2 4-8.5 9.5-8.5 0 5.2-4 8.5-9.5 8.5z" fill="#16a34a"/>
+  <path d="M24 29c0-4.2-3-6.8-7.8-6.8 0 4.2 3 6.8 7.8 6.8z" fill="#4ade80"/>
+  <rect x="10" y="35" width="28" height="5" rx="2.5" fill="#92400e"/>
+</svg>`;
+
+const cropHtml = (name, img) =>
+  `<span class="crop"><span class="cimg">${img ? `<img src="${esc(img)}" alt="${esc(name)}">` : SEEDLING}</span><b>${esc(name)}</b></span>`;
+
 const logoHtml = (logo, size) => logo
   ? `<span class="logo" style="width:${size}px;height:${size}px"><img src="${esc(logo)}" alt="Pruthashakti Kisan Kalyan Mission"></span>`
   : `<span class="logo" style="width:${size}px;height:${size}px">${EMBLEM}</span>`;
@@ -256,7 +296,8 @@ function sourceLine(print, advisory, t) {
 /**
  * @param {object} report  MySoil Report (status "completed")
  * @param {object} meta    The soil-test list row — used where MySoil omits farmer details (test keys)
- * @param {{logo?: string|null}} [opts]  logo: data: URI of the portal logo (see loadLogoDataUrl)
+ * @param {{logo?: string|null, cropImage?: string|null}} [opts]  logo: data: URI of the portal logo (see loadLogoDataUrl);
+ *   cropImage: data: URI of the crop photo (see loadCropImageDataUrl)
  * @returns {string} full HTML document
  */
 export function buildReportHtml(report, meta = {}, opts = {}) {
@@ -305,10 +346,11 @@ export function buildReportHtml(report, meta = {}, opts = {}) {
         `<span class="flag" style="--c:${TONE[v] ?? '#374151'}"><b>${esc(k)}</b> ${esc(names[v] ?? v)}</span>`).join('')
     : '';
 
+  // [label, value, trustedHtml?] — the crop cell carries its photo, built from escaped parts only
   const details = [
     [t.farmer, farmerName], [t.mobile, farmerMobile], [t.survey, loc.surveyNumber],
     [t.village, village], [t.talukaDist, [taluka, district].filter(Boolean).join(' / ')], [t.coords, coords],
-    [t.crop, crop], [t.area, area], [t.reportDate, fmtDate(report.result?.generatedAt, lang)],
+    [t.crop, crop, crop ? cropHtml(crop, opts.cropImage) : null], [t.area, area], [t.reportDate, fmtDate(report.result?.generatedAt, lang)],
   ].filter(([, v]) => v);
 
   // Footer: tested-by (left) · yellow "Powered by MySoil Test" (centre) · page number (right)
@@ -340,7 +382,7 @@ export function buildReportHtml(report, meta = {}, opts = {}) {
     <div class="rule"></div>
     <div class="pc">
       ${report.mode === 'test' ? `<div class="banner">${esc(t.testBanner)}</div>` : ''}
-      <section class="info">${details.map(([k, v]) => `<div><label>${esc(k)}</label><b>${dash(v)}</b></div>`).join('')}</section>
+      <section class="info">${details.map(([k, v, html]) => `<div${html ? ' class="cropcell"' : ''}><label>${esc(k)}</label>${html ?? `<b>${dash(v)}</b>`}</div>`).join('')}</section>
 
       <section class="sum">
         <div class="ring" style="--deg:${deg}deg"><div><b>${adequateN}</b><small>/ ${params.length}</small></div></div>
@@ -442,6 +484,12 @@ const CSS = `
   .info label { display:block; font-size:8px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--mute); margin-bottom:1px; }
   .info b { display:block; font:600 12.5px var(--sans); word-break:break-word; }
 
+  .info .crop { display:flex; align-items:center; gap:9px; }
+  .cimg { flex:none; width:40px; height:40px; border-radius:8px; overflow:hidden; border:1.5px solid var(--gold); background:#e7f3ea; display:block; }
+  .cimg img, .cimg svg { width:100%; height:100%; object-fit:cover; display:block; }
+  .info .crop b { display:inline; }
+  .info .cropcell { grid-row:span 1; }
+
   /* dark summary panel */
   .sum { display:flex; align-items:center; gap:16px; padding:11px 16px; border-radius:7px; margin-bottom:12px; color:#fff;
          background:linear-gradient(110deg,#0b2a23 0%,#12423a 100%); border-left:4px solid var(--gold); }
@@ -520,10 +568,13 @@ const CSS = `
   }
 `;
 
-/** Turn the report into a blob URL a tab can navigate to (revoked after a minute). Includes the portal logo. */
+/** Turn the report into a blob URL a tab can navigate to (revoked after a minute). Includes the portal logo and crop photo. */
 export async function reportToBlobUrl(report, meta) {
-  const logo = await loadLogoDataUrl();
-  const url = URL.createObjectURL(new Blob([buildReportHtml(report, meta, { logo })], { type: 'text/html;charset=utf-8' }));
+  const [logo, cropImage] = await Promise.all([
+    loadLogoDataUrl(),
+    loadCropImageDataUrl(report.request?.crop ?? meta?.crop),
+  ]);
+  const url = URL.createObjectURL(new Blob([buildReportHtml(report, meta, { logo, cropImage })], { type: 'text/html;charset=utf-8' }));
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   return url;
 }

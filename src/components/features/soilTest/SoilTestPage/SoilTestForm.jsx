@@ -1,9 +1,8 @@
 import { useState, useEffect } from 'react';
-import QRCode       from 'qrcode';
 import Button        from '@common/Button/Button';
 import { useToast }  from '@hooks/useToast';
 import FORM_OPTIONS  from '@data/config/formOptions.json';
-import { orderSoilTest, getSoilTestConfig } from '@services/soilTestService';
+import { orderSoilTest, getSoilTestConfig, createRazorpayOrder } from '@services/soilTestService';
 
 // Marathi is the default report language; English and Hindi are the alternatives.
 const LANGUAGES  = [
@@ -32,13 +31,26 @@ const INITIAL = {
   consent: false,
 };
 
-/* Payment config — set in .env.local. The defaults are PLACEHOLDERS: replace the UPI id / payee
-   with the real ones before taking money. The amount is NOT here: it comes from the server
-   (Settings > API Configuration > Soil test base amount). */
-const UPI_ID    = import.meta.env.VITE_UPI_ID         || 'profitportal@upi';
-const UPI_PAYEE = import.meta.env.VITE_UPI_PAYEE_NAME || 'Pruthashakti Kisan Kalyan Mission';
-
 const money = (n) => (n == null ? '—' : `₹${Number(n).toFixed(2)}`);
+
+/** Loads the Razorpay Checkout script once and caches the promise — works for both test and live keys. */
+let razorpayScriptPromise = null;
+function loadRazorpayCheckout() {
+  if (typeof window !== 'undefined' && window.Razorpay) return Promise.resolve();
+  if (!razorpayScriptPromise) {
+    razorpayScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.onload = () => resolve();
+      script.onerror = () => {
+        razorpayScriptPromise = null;
+        reject(new Error('Could not load the payment gateway. Check your connection and try again.'));
+      };
+      document.body.appendChild(script);
+    });
+  }
+  return razorpayScriptPromise;
+}
 
 /** Unique per order, matches MySoil's partnerOrderId pattern, carries no personal data. */
 function newOrderId() {
@@ -47,7 +59,7 @@ function newOrderId() {
 }
 
 /** Build MySoil's ReportRequest — empty optional fields are left out (null is rejected). */
-function buildOrder(f, orderId, paymentReference) {
+function buildOrder(f, orderId, razorpay) {
   const loc = { latitude: Number(f.latitude), longitude: Number(f.longitude) };
   if (f.district.trim())     loc.district     = f.district.trim();
   if (f.taluka.trim())       loc.taluka       = f.taluka.trim();
@@ -55,7 +67,11 @@ function buildOrder(f, orderId, paymentReference) {
   if (f.surveyNumber.trim()) loc.surveyNumber = f.surveyNumber.trim();
 
   const order = { partnerOrderId: orderId, language: f.language, location: loc, consent: { farmerConsent: true } };
-  if (paymentReference)   order.paymentReference = paymentReference;
+  if (razorpay) {
+    order.razorpayOrderId   = razorpay.orderId;
+    order.razorpayPaymentId = razorpay.paymentId;
+    order.razorpaySignature = razorpay.signature;
+  }
   if (f.crop)             order.crop = f.crop;
   if (f.areaValue !== '') order.area = { value: Number(f.areaValue), unit: f.areaUnit };
   const farmer = {};
@@ -305,14 +321,10 @@ export default function SoilTestForm({ onClose }) {
   const [locStatus, setLocStatus] = useState(null); // 'captured' | null
   const [step, setStep]       = useState('form');     // 'form' | 'payment'
   const [orderId, setOrderId] = useState(newOrderId);
-  const [utr, setUtr]         = useState('');
-  const [utrError, setUtrError] = useState('');
-  const [submitting, setSubmitting] = useState(null);   // 'skip' | 'next' | null
+  const [paying, setPaying]   = useState(false);        // opening/processing Razorpay Checkout
   const [submitError, setSubmitError] = useState('');
   const [ack, setAck]         = useState(null);         // MySoil's accepted response — set => dialog is open
   const [placedAt, setPlacedAt] = useState(null);
-  const [qrUrl, setQrUrl]     = useState('');
-  const [copied, setCopied]   = useState(false);
   const [amount, setAmount]   = useState(null);         // INR, from Settings > API Configuration
   const [amountError, setAmountError] = useState('');
 
@@ -324,15 +336,6 @@ export default function SoilTestForm({ onClose }) {
       .catch((err) => { if (!cancelled) setAmountError(err.message || 'Could not load the soil test price.'); });
     return () => { cancelled = true; };
   }, []);
-
-  // Standard UPI deep link — any UPI app can scan it.
-  const upiLink = amount == null ? '' : `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(UPI_PAYEE)}`
-    + `&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Soil test ${orderId}`)}`;
-
-  useEffect(() => {
-    if (step !== 'payment' || !upiLink) return;
-    QRCode.toDataURL(upiLink, { width: 224, margin: 1 }).then(setQrUrl).catch(() => setQrUrl(''));
-  }, [step, upiLink]);
 
   function set(name, value) {
     setForm((p) => ({ ...p, [name]: value }));
@@ -384,18 +387,10 @@ export default function SoilTestForm({ onClose }) {
     setLocStatus(null);
   }
 
-  async function submitOrder(mode) {
-    let paymentReference;
-    if (mode === 'next') {
-      const ref = utr.trim();
-      if (!ref) { setUtrError('Enter the UPI transaction / UTR number, or use Skip.'); return; }
-      paymentReference = ref;
-    }
-    setUtrError('');
+  async function submitOrder(razorpay) {
     setSubmitError('');
-    setSubmitting(mode);
     try {
-      const res = await orderSoilTest(buildOrder(form, orderId, paymentReference));
+      const res = await orderSoilTest(buildOrder(form, orderId, razorpay));
       if (res.ok) {
         setAck(res.data);                // opens the "Order placed" dialog
         setPlacedAt(new Date());
@@ -407,21 +402,49 @@ export default function SoilTestForm({ onClose }) {
     } catch (err) {
       setSubmitError(err.message || 'Could not submit the request. Please try again.');
     } finally {
-      setSubmitting(null);
+      setPaying(false);
     }
   }
 
-  async function copyUpi() {
+  async function payNow() {
+    setSubmitError('');
+    setPaying(true);
     try {
-      await navigator.clipboard.writeText(UPI_ID);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch { showToast('Could not copy. Select the UPI ID and copy it manually.', 'error'); }
+      await loadRazorpayCheckout();
+      const { razorpayOrderId, amount: payAmount, currency, keyId } = await createRazorpayOrder();
+      const rzp = new window.Razorpay({
+        key: keyId,
+        order_id: razorpayOrderId,
+        amount: Math.round(payAmount * 100),
+        currency,
+        name: 'Pruthashakti Kisan Kalyan Mission',
+        description: `Soil test ${orderId}`,
+        prefill: { name: form.farmerName, contact: form.mobile },
+        notes: { partnerOrderId: orderId },
+        theme: { color: '#16a34a' },
+        handler(response) {
+          submitOrder({
+            orderId:   response.razorpay_order_id,
+            paymentId: response.razorpay_payment_id,
+            signature: response.razorpay_signature,
+          });
+        },
+        modal: { ondismiss() { setPaying(false); } },
+      });
+      rzp.on('payment.failed', (resp) => {
+        setSubmitError(resp.error?.description || 'Payment failed. Please try again.');
+        setPaying(false);
+      });
+      rzp.open();
+    } catch (err) {
+      setSubmitError(err.message || 'Could not start the payment. Please try again.');
+      setPaying(false);
+    }
   }
 
   /* ───── Step 2 — payment ───── */
   if (step === 'payment') {
-    const busy = !!submitting || !!ack;
+    const busy = paying || !!ack;
     const dialogRows = [
       ['Order number', orderId],
       ['Report ID', ack?.reportId],
@@ -433,40 +456,24 @@ export default function SoilTestForm({ onClose }) {
       ['Placed at', placedAt && placedAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })],
     ].filter(([, v]) => v);
     return (
-      <PageShell onClose={onClose} step={ack ? 'done' : 'payment'} title="Payment" subtitle="Pay by UPI, enter the transaction number, then continue."
+      <PageShell onClose={onClose} step={ack ? 'done' : 'payment'} title="Payment" subtitle="Pay securely with Razorpay — UPI, cards, netbanking or wallets."
         aside={<OrderSummary form={form} orderId={orderId} amount={amount} />}>
         <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-          <div className="grid gap-6 p-5 sm:p-6 md:grid-cols-[auto_1fr] items-start">
-            <div className="mx-auto md:mx-0">
-              <div className="w-52 h-52 rounded-xl border border-border bg-white flex items-center justify-center p-2">
-                {qrUrl
-                  ? <img src={qrUrl} alt={`UPI QR code to pay ${money(amount)}`} className="w-full h-full" />
-                  : <i className="fas fa-spinner fa-spin text-muted-foreground" aria-hidden="true" />}
-              </div>
-              <p className="text-[0.7rem] text-muted-foreground text-center mt-2">Scan with GPay, PhonePe, Paytm…</p>
+          <div className="p-5 sm:p-6 flex flex-col items-center text-center gap-4">
+            <span className="w-16 h-16 rounded-2xl bg-primary/10 text-primary flex items-center justify-center">
+              <i className="fas fa-shield-halved text-2xl" aria-hidden="true" />
+            </span>
+            <div>
+              <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Amount to pay</div>
+              <div className="text-3xl font-extrabold text-foreground font-heading mt-0.5">{money(amount)}</div>
             </div>
-
-            <div className="space-y-5 min-w-0">
-              <div>
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Amount to pay</div>
-                <div className="text-3xl font-extrabold text-foreground font-heading mt-0.5">{money(amount)}</div>
-              </div>
-
-              <div className="rounded-lg border border-border bg-muted/30 px-4 py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-[0.65rem] font-semibold text-muted-foreground uppercase tracking-wide">UPI ID</div>
-                  <div className="text-sm font-semibold text-foreground truncate">{UPI_ID}</div>
-                </div>
-                <button type="button" onClick={copyUpi} className="text-xs font-semibold text-primary hover:underline shrink-0">
-                  <i className={`fas ${copied ? 'fa-check' : 'fa-copy'} mr-1.5`} aria-hidden="true" />{copied ? 'Copied' : 'Copy'}
-                </button>
-              </div>
-
-              <Field label="UPI transaction / UTR number" id="soil-utr" error={utrError} hint="Enter it after paying, then press Place order.">
-                <TextInput id="soil-utr" type="text" maxLength={64} value={utr} invalid={!!utrError}
-                  onChange={(e) => { setUtr(e.target.value); setUtrError(''); }} placeholder="e.g. 412345678901" />
-              </Field>
-            </div>
+            <p className="text-xs text-muted-foreground max-w-sm">
+              Clicking "Pay now" opens Razorpay's secure checkout. The order is sent to MySoil only after the payment is verified.
+            </p>
+            <Button type="button" variant="primary" onClick={payNow} disabled={busy} className="w-full sm:w-auto px-8">
+              {paying ? <><i className="fas fa-spinner fa-spin mr-2" aria-hidden="true" />Processing…</>
+                      : <><i className="fas fa-lock mr-2" aria-hidden="true" />Pay {money(amount)} now</>}
+            </Button>
           </div>
 
           {submitError && (
@@ -476,19 +483,10 @@ export default function SoilTestForm({ onClose }) {
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 px-5 sm:px-6 py-4 bg-muted/30 border-t border-border">
+          <div className="flex items-center justify-between gap-3 px-5 sm:px-6 py-4 bg-muted/30 border-t border-border">
             <Button type="button" variant="ghost" onClick={() => setStep('form')} disabled={busy}>
               <i className="fas fa-arrow-left mr-2" aria-hidden="true" />Edit details
             </Button>
-            <div className="flex gap-3">
-              <Button type="button" variant="outline" onClick={() => submitOrder('skip')} disabled={busy}>
-                {submitting === 'skip' && <i className="fas fa-spinner fa-spin mr-2" aria-hidden="true" />}Skip
-              </Button>
-              <Button type="button" variant="primary" onClick={() => submitOrder('next')} disabled={busy}>
-                {submitting === 'next' ? <i className="fas fa-spinner fa-spin mr-2" aria-hidden="true" /> : <i className="fas fa-circle-check mr-2" aria-hidden="true" />}
-                Place order
-              </Button>
-            </div>
           </div>
         </div>
         {ack && <OrderPlacedDialog rows={dialogRows} onClose={onClose} />}

@@ -4,6 +4,7 @@ import re
 from typing import Literal, Optional
 
 import httpx
+import razorpay
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,7 +13,10 @@ from app.dependencies.auth import get_current_user
 from app.models.auth import User
 from app.models.soil_test import SoilTest
 from app.services.mysoil_api_config_service import MysoilApiConfigService, get_mysoil_api_config_service
+from app.services.razorpay_config_service import RazorpayConfigService, get_razorpay_config_service
 from app.services.soil_test_service import SoilTestService, get_soil_test_service
+from app.services.whatsapp_config_service import WhatsappConfigService, get_whatsapp_config_service
+from app.services.whatsapp_service import send_report_link, is_success
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -20,6 +24,17 @@ _log = logging.getLogger(__name__)
 _ORDER_TIMEOUT_SECONDS = 30  # MySoil spec: POST /reports answers within 30 s
 
 _ORDER_ID_RE = r"^[A-Za-z0-9][A-Za-z0-9 _/.-]*$"
+
+_RAZORPAY_NOT_CONFIGURED = (
+    "The payment gateway is not configured yet. Ask a Leadership user to add the Razorpay "
+    "key id/secret in Settings → Payment Gateway and enable it."
+)
+
+
+def _require_razorpay_client(config) -> "razorpay.Client":
+    if not config or not config.is_active or not config.key_id or not config.key_secret:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _RAZORPAY_NOT_CONFIGURED)
+    return razorpay.Client(auth=(config.key_id, config.key_secret))
 
 
 class _Strict(BaseModel):
@@ -52,7 +67,8 @@ class Consent(_Strict):
 
 
 class SoilTestOrder(_Strict):
-    """Same shape as MySoil's ReportRequest (camelCase). Optional fields are omitted when empty."""
+    """Same shape as MySoil's ReportRequest (camelCase), plus the Razorpay payment proof.
+    Optional fields are omitted when empty."""
     partnerOrderId:   str = Field(min_length=1, max_length=64, pattern=_ORDER_ID_RE)
     paymentReference: Optional[str] = Field(None, min_length=1, max_length=64)
     language:         Literal["en", "hi", "mr"]
@@ -61,6 +77,12 @@ class SoilTestOrder(_Strict):
     area:             Optional[Area] = None
     farmer:           Optional[Farmer] = None
     consent:          Consent
+
+    # Razorpay payment proof — all three present together once Checkout succeeds,
+    # verified server-side before the order is sent to MySoil.
+    razorpayOrderId:   Optional[str] = Field(None, min_length=1, max_length=64)
+    razorpayPaymentId: Optional[str] = Field(None, min_length=1, max_length=64)
+    razorpaySignature: Optional[str] = Field(None, min_length=1, max_length=128)
 
 
 @router.get("/config")
@@ -74,10 +96,42 @@ async def soil_test_config(
     return {"amount": amount, "currency": "INR"}
 
 
+@router.post("/payment/razorpay-order")
+async def create_razorpay_order(
+    service: MysoilApiConfigService = Depends(get_mysoil_api_config_service),
+    razorpay_service: RazorpayConfigService = Depends(get_razorpay_config_service),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a Razorpay order for one soil test, priced at the current base amount
+    (Settings → API Configuration). Open to any role that can place a soil test —
+    the gateway itself decides who is allowed to pay, not this app."""
+    mysoil_config = await service.get_config()
+    amount = float(mysoil_config.base_amount) if mysoil_config and mysoil_config.base_amount is not None else 100.0
+
+    razorpay_config = await razorpay_service.get_config()
+    client = _require_razorpay_client(razorpay_config)
+    try:
+        order = client.order.create({
+            "amount": round(amount * 100),  # paise
+            "currency": "INR",
+            "payment_capture": 1,
+        })
+    except razorpay.errors.BadRequestError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Razorpay rejected the order request: {exc}")
+
+    return {
+        "razorpayOrderId": order["id"],
+        "amount": amount,
+        "currency": "INR",
+        "keyId": razorpay_config.key_id,
+    }
+
+
 @router.post("/orders")
 async def order_soil_test(
     body: SoilTestOrder,
     service: MysoilApiConfigService = Depends(get_mysoil_api_config_service),
+    razorpay_service: RazorpayConfigService = Depends(get_razorpay_config_service),
     soil_service: SoilTestService = Depends(get_soil_test_service),
     current_user: User = Depends(get_current_user),
 ):
@@ -90,10 +144,30 @@ async def order_soil_test(
     if not config or not config.is_active or not config.base_url or not config.api_key:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "MySoil API is not configured yet. Ask a Leadership/Admin user to add the Base URL and API key in Settings → API Configuration and enable it.")
 
-    payload = body.model_dump(exclude_none=True)
+    razorpay_config = await razorpay_service.get_config()
+    razorpay_fields: dict = {}
+    if razorpay_config and razorpay_config.is_active:
+        if not (body.razorpayOrderId and body.razorpayPaymentId and body.razorpaySignature):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment is required before placing this order.")
+        client = razorpay.Client(auth=(razorpay_config.key_id, razorpay_config.key_secret))
+        try:
+            client.utility.verify_payment_signature({
+                "razorpay_order_id":   body.razorpayOrderId,
+                "razorpay_payment_id": body.razorpayPaymentId,
+                "razorpay_signature":  body.razorpaySignature,
+            })
+        except razorpay.errors.SignatureVerificationError:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Payment verification failed.")
+        razorpay_fields = {
+            "razorpay_order_id":   body.razorpayOrderId,
+            "razorpay_payment_id": body.razorpayPaymentId,
+            "razorpay_signature":  body.razorpaySignature,
+        }
+
+    payload = body.model_dump(exclude_none=True, exclude={"razorpayOrderId", "razorpayPaymentId", "razorpaySignature"})
 
     # 1) Save first — the order exists in the list even if MySoil then errors, rejects or times out.
-    row = await soil_service.begin_order(payload, _key_mode(config.api_key), current_user, config.base_amount)
+    row = await soil_service.begin_order(payload, _key_mode(config.api_key), current_user, config.base_amount, **razorpay_fields)
 
     # 2) Send it to MySoil and store the answer.
     return await _submit_to_mysoil(config, soil_service, row, payload)
@@ -161,6 +235,7 @@ async def get_soil_test_receipt(
         "amount":        float(row.amount) if row.amount is not None else None,
         "currency":      "INR",
         "payment_reference": row.payment_reference,
+        "razorpay_payment_id": row.razorpay_payment_id,
         "farmer":        {"name": row.farmer_name, "mobile": row.farmer_mobile},
         "location":      {
             "village": row.village, "taluka": row.taluka, "district": row.district, "survey_number": row.survey_number,
@@ -176,6 +251,45 @@ async def get_soil_test_receipt(
             "role": (captured_by.role.display_name if captured_by and captured_by.role else None),
         },
     }
+
+
+@router.post("/orders/{order_id}/share")
+async def share_soil_test_report(
+    order_id: int,
+    whatsapp_service: WhatsappConfigService = Depends(get_whatsapp_config_service),
+    soil_service: SoilTestService = Depends(get_soil_test_service),
+    current_user: User = Depends(get_current_user),
+):
+    """Send the farmer a WhatsApp message with a link to view/download their completed report.
+
+    Mints a fresh share token each time (the previous link, if any, stops working), so re-sharing
+    is always safe. The WhatsApp key never leaves the server.
+    """
+    row = await soil_service.repo.get(order_id)
+    if row is None or not soil_service.can_view(row, current_user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Soil test not found")
+    if row.status != "completed":
+        raise HTTPException(status.HTTP_409_CONFLICT, "The report is available to share once the soil test is completed.")
+    if not row.farmer_mobile:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This order has no farmer mobile number on file.")
+
+    config = await whatsapp_service.get_config()
+    if not config or not config.is_active or not config.phone_number_id or not config.access_token or not config.portal_base_url:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "WhatsApp sharing is not configured yet. Ask a Leadership user to set it up in Settings → WhatsApp Sharing and enable it.",
+        )
+
+    row, token = await soil_service.start_share(row)
+    link = f"{config.portal_base_url.rstrip('/')}/report/{token}"
+    response = await send_report_link(config, row.farmer_mobile, row.farmer_name, link)
+    row = await soil_service.apply_share_result(row, response)
+
+    ok = is_success(response)
+    error = response.get("error") if not ok else None
+    if isinstance(error, dict):
+        error = error.get("message") or error.get("error_user_msg") or "WhatsApp rejected the message."
+    return {"ok": ok, "shared_at": row.report_shared_at, "error": error}
 
 
 @router.post("/orders/{order_id}/retry")
@@ -220,6 +334,7 @@ def _row_out(row: SoilTest, ordered_by: Optional[str]) -> dict:
         "ordered_by":       ordered_by,
         "amount":           float(row.amount) if row.amount is not None else None,
         "payment_reference": row.payment_reference,
+        "report_shared_at": row.report_shared_at,
         "created_at":       row.created_at,
         "completed_at":     row.completed_at,
         "error_message":    _error_message(row) if row.status == "error" else None,

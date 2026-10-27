@@ -14,6 +14,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
+mkdir -p backups
 
 # --env-file makes Compose read ${DOMAIN}/${MYSQL_*} substitutions from
 # .env.production instead of auto-loading a plain .env (Compose's default,
@@ -45,6 +46,32 @@ fi
 set -a
 source .env.production
 set +a
+
+# Full logical backup of every database in the MySQL instance (mysqldump --all-
+# databases, same approach already proven below for the geography seed step),
+# before each operation that changes the schema or bulk-inserts data. The mysql
+# container's `mysqldata` volume is never deleted by this script either way —
+# this is a second, independent line of defense: a point-in-time file you can
+# restore from even if a migration or seed goes wrong mid-way.
+# Restore with:
+#   $COMPOSE exec -T db mysql -u root -p"$MYSQL_ROOT_PASSWORD" < backups/<file>.sql
+# Keeps only the most recent BACKUP_RETENTION dumps so repeated deploys don't
+# silently fill the disk.
+BACKUP_RETENTION=10
+backup_database() {
+  local label="$1"
+  local backup_file="backups/${label}_$(date +%Y%m%d_%H%M%S).sql"
+  echo "    Backing up database to $backup_file"
+  $COMPOSE exec -T db mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --all-databases > "$backup_file"
+  if [ ! -s "$backup_file" ]; then
+    echo "ERROR: backup file is empty — aborting, nothing was changed in the database."
+    rm -f "$backup_file"
+    exit 1
+  fi
+  echo "    Backup saved ($(du -h "$backup_file" | cut -f1))"
+  # Prune oldest backups beyond the retention count — ls -t sorts newest first.
+  ls -t backups/*.sql 2>/dev/null | tail -n "+$((BACKUP_RETENTION + 1))" | xargs -r rm -f --
+}
 
 echo "==> Checking backend/.env.production"
 backend_required_vars=(DATABASE_URL REDIS_URL JWT_SECRET PII_ENCRYPTION_KEY CORS_ORIGINS)
@@ -89,6 +116,9 @@ for i in $(seq 1 30); do
   sleep 2
 done
 
+echo "==> Backing up database before migrations"
+backup_database "pre_migration"
+
 echo "==> Running database migrations"
 # The DB is originally created by database/schema.sql (via docker-entrypoint-
 # initdb.d on first boot), which is kept in sync with the latest migration —
@@ -126,13 +156,7 @@ if [ "${district_count:-0}" -ge 36 ] && [ "${village_count:-0}" -ge 40000 ]; the
   echo "    Already seeded (districts=$district_count, villages=$village_count) — skipping."
 else
   echo "    Backing up database before seeding (districts=$district_count, villages=$village_count)"
-  backup_file="backup_before_geography_seed_$(date +%Y%m%d_%H%M%S).sql"
-  $COMPOSE exec -T db mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --all-databases > "$backup_file"
-  if [ ! -s "$backup_file" ]; then
-    echo "ERROR: backup file is empty — aborting seed, nothing was written to the database."
-    exit 1
-  fi
-  echo "    Backup saved to $backup_file ($(du -h "$backup_file" | cut -f1))"
+  backup_database "pre_geography_seed"
 
   echo "    Running database/seed_maharashtra_full_lgd.sql"
   $COMPOSE exec -T db mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" \
@@ -160,3 +184,4 @@ else
 fi
 
 echo "==> Done"
+echo "    Backups for this run are in ./backups/ (last $BACKUP_RETENTION kept)."

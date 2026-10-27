@@ -4,6 +4,8 @@
  */
 export const ROUTES = Object.freeze({
   LOGIN: '/',
+  // Public — no login required. Opened from the WhatsApp report-share link.
+  PUBLIC_SOIL_REPORT: '/report/:token',
 
   DASHBOARD_ROOT: '/app',
   DASHBOARD:      'dashboard',

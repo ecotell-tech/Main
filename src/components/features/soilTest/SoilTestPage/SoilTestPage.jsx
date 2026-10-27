@@ -5,7 +5,7 @@ import DataTable     from '@common/DataTable/DataTable';
 import { useToast }  from '@hooks/useToast';
 import { useAuth }   from '@context/AuthContext';
 import { ROLES }     from '@constants/roles';
-import { listSoilTests, getSoilTestReport, getSoilTestReceipt, retrySoilTest } from '@services/soilTestService';
+import { listSoilTests, getSoilTestReport, getSoilTestReceipt, retrySoilTest, shareSoilTestReport } from '@services/soilTestService';
 import { reportToBlobUrl } from './reportDocument';
 import { receiptToBlobUrl } from './receiptDocument';
 import SoilTestForm  from './SoilTestForm';
@@ -43,6 +43,7 @@ export default function SoilTestPage() {
   const [error, setError]     = useState('');
   const [openingId, setOpeningId] = useState(null);
   const [receiptId, setReceiptId] = useState(null);
+  const [sharingId, setSharingId] = useState(null);
   const location = useLocation();
 
   // Clicking "My Soil Test" in the sidebar while on the form / success screen goes back to the list.
@@ -80,6 +81,19 @@ export default function SoilTestPage() {
     } finally {
       setOpeningId(null);
       load(); // the row now shows MySoil's latest answer
+    }
+  }
+
+  async function handleShare(row) {
+    setSharingId(row.id);
+    try {
+      const res = await shareSoilTestReport(row.id);
+      if (res.ok) showToast('Report link sent on WhatsApp.', 'success');
+      else showToast(res.error || 'Could not send the WhatsApp message.', 'error');
+    } catch (err) {
+      showToast(err.message || 'Could not send the WhatsApp message.', 'error');
+    } finally {
+      setSharingId(null);
     }
   }
 
@@ -176,15 +190,17 @@ export default function SoilTestPage() {
     },
     { key: 'created_at', header: 'Date', sortable: true, className: 'whitespace-nowrap', render: (r) => fmtDate(r.created_at) },
     {
-      // Not wired yet — kept visible (disabled) so the layout is final.
       key: 'share', header: 'Share', align: 'center',
-      render: () => (
-        <span title="Sharing is coming soon" className="inline-block cursor-not-allowed">
-          <Button variant="outline" size="sm" disabled aria-label="Share (coming soon)">
-            <i className="fas fa-share-nodes mr-1.5" aria-hidden="true" />Share
-          </Button>
-        </span>
-      ),
+      render: (r) => {
+        const ready = r.status === 'completed';
+        return (
+          <span title={ready ? 'Send the report link on WhatsApp' : 'Available once the report is completed'} className={ready ? '' : 'inline-block cursor-not-allowed'}>
+            <Button variant="outline" size="sm" onClick={() => handleShare(r)} disabled={!ready || sharingId === r.id} aria-label="Share on WhatsApp">
+              <i className={`fas ${sharingId === r.id ? 'fa-spinner fa-spin' : 'fa-share-nodes'} mr-1.5`} aria-hidden="true" />Share
+            </Button>
+          </span>
+        );
+      },
     },
     {
       key: 'receipt', header: 'Receipt', align: 'center',

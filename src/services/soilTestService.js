@@ -53,9 +53,27 @@ export async function getSoilTestConfig() {
 }
 
 /**
- * Everything the payment receipt needs for one order (UTR, amount, who captured it, farmer, field...).
- * 409 until MySoil has accepted the order.
+ * Everything the payment receipt needs for one order (Razorpay payment id, amount, who captured
+ * it, farmer, field...). 409 until MySoil has accepted the order.
  */
 export async function getSoilTestReceipt(id) {
   return apiFetch(`/soil-test/orders/${id}/receipt`);
+}
+
+/**
+ * Create a Razorpay order for one soil test, priced at the current base amount.
+ * Open to any role that can place a soil test.
+ * @returns {Promise<{ razorpayOrderId: string, amount: number, currency: string, keyId: string }>}
+ */
+export async function createRazorpayOrder() {
+  return apiFetch('/soil-test/payment/razorpay-order', { method: 'POST' });
+}
+
+/**
+ * Send the farmer a WhatsApp message with a link to their completed report.
+ * Mints a fresh share link each time — any earlier link stops working.
+ * @returns {Promise<{ ok: boolean, shared_at: string|null, error: string|null }>}
+ */
+export async function shareSoilTestReport(id) {
+  return apiFetch(`/soil-test/orders/${id}/share`, { method: 'POST' });
 }
