@@ -9,6 +9,7 @@ import { ROUTES } from '@constants/routes';
 import { ROUTE_REGISTRY } from '@constants/routeRegistry';
 import AppLayout from '@layout/AppLayout/AppLayout';
 import LoginPage from '@features/auth/LoginPage/LoginPage';
+import PublicReportPage from '@features/soilTest/PublicReportPage/PublicReportPage';
 import ProtectedRoute from '@components/common/ProtectedRoute/ProtectedRoute';
 import ToastContainer from '@common/Toast/ToastContainer';
 
@@ -27,8 +28,9 @@ export default function App() {
           <FormConfigProvider>
           <ToastProvider>
           <Routes>
-            {/* Public */}
+            {/* Public — no login required */}
             <Route path={ROUTES.LOGIN} element={<LoginPage />} />
+            <Route path={ROUTES.PUBLIC_SOIL_REPORT} element={<PublicReportPage />} />
 
             {/* Protected shell — all registered routes rendered inside */}
             <Route

@@ -4,6 +4,8 @@
  */
 export const ROUTES = Object.freeze({
   LOGIN: '/',
+  // Public — no login required. Opened from the WhatsApp report-share link.
+  PUBLIC_SOIL_REPORT: '/report/:token',
 
   DASHBOARD_ROOT: '/app',
   DASHBOARD:      'dashboard',
@@ -21,6 +23,7 @@ export const ROUTES = Object.freeze({
   FORM_CONFIG:          'admin/form-config',
   TERRITORY_CONFIG:     'admin/territory-config',
   SETTINGS:             'settings',
+  SOIL_TEST:            'soil-test',
 
   // Helper — full absolute path builders
   abs: {
@@ -41,5 +44,6 @@ export const ROUTES = Object.freeze({
     users:              '/app/admin/users',
     onboardUser:        '/app/leadership/onboard-user',
     settings:           '/app/settings',
+    soilTest:           '/app/soil-test',
   },
 });

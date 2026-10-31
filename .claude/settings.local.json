@@ -26,7 +26,14 @@
       "Bash(awk '-F|' ' *)",
       "Bash(sort -k2 -n -r)",
       "Bash(awk -F'|' '{c++} END{print c}' village_uniq.txt)",
-      "Bash(ls C:/Users/Dell/AppData/Local/Temp/claude/d--ProfitPortal-Main/c7cf3a00-4183-4ba2-be7b-2ea07927f15d/scratchpad/lgd)"
+      "Bash(ls C:/Users/Dell/AppData/Local/Temp/claude/d--ProfitPortal-Main/c7cf3a00-4183-4ba2-be7b-2ea07927f15d/scratchpad/lgd)",
+      "Bash(tasklist)",
+      "PowerShell(Get-Process | Where-Object { $_.Name -match 'Docker' } | Select-Object Name, Id)",
+      "Bash(docker compose *)",
+      "Bash(echo \"EXIT:$?\")",
+      "Bash(node drive.js)",
+      "Bash(curl -s --max-time 5 http://127.0.0.1:5173/)",
+      "Bash(curl -s --max-time 5 \"http://[::1]:5173/\")"
     ],
     "additionalDirectories": [
       "d:\\ProfitPortal\\Main\\database"

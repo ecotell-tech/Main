@@ -588,6 +588,8 @@ CREATE TABLE farmers (
   KEY        idx_farmers_plan_status      (plan_status),
   KEY        idx_farmers_adoption_score   (adoption_score),
   KEY        idx_farmers_deleted_at       (deleted_at),
+  KEY        idx_farmers_is_draft_created (is_draft, created_at),
+  KEY        idx_farmers_review_status    (review_status),
 
   CONSTRAINT fk_farmers_village
     FOREIGN KEY (village_id)            REFERENCES villages(id) ON DELETE SET NULL,
@@ -1499,6 +1501,134 @@ CREATE TABLE sms_gateway_configs (
     FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB
   COMMENT='Single global row — SMS gateway settings used to send login OTPs';
+
+
+-- 47. MYSOIL_API_CONFIGS
+--     Single global row (id=1): MySoil Partner API base URL + secret bearer
+--     key. Edited by Leadership/Admin in Settings → API Configuration.
+--     The key is only used server-side and is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE mysoil_api_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  base_url            VARCHAR(500)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  base_amount         DECIMAL(10,2)    NOT NULL  DEFAULT 100.00 COMMENT 'Price (INR) of one soil test, shown on the payment step',
+  api_key             VARCHAR(255)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_mac_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — MySoil Partner API connection settings';
+
+
+-- ─────────────────────────────────────────────────────────────
+-- 48a. RAZORPAY_CONFIGS
+--     Single global row (id=1): Razorpay key id (public) + secret key
+--     (server-side only). Edited by Leadership only, in Settings →
+--     Payment Gateway. The secret is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE razorpay_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  key_id              VARCHAR(255)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  key_secret          VARCHAR(255)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_rzpc_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — Razorpay payment gateway connection settings';
+
+
+-- ─────────────────────────────────────────────────────────────
+-- 48. SOIL_TESTS
+--     One row per MySoil soil-test order placed from My Soil Test:
+--     who ordered it, the farmer/field details sent, MySoil's report
+--     id/status and, once completed, the full report JSON (used to
+--     show the result and generate the PDF).
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE soil_tests (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  partner_order_id    VARCHAR(64)      NOT NULL,
+  report_id           VARCHAR(36)          NULL  COMMENT 'MySoil reportId (uuid)',
+  status              VARCHAR(20)      NOT NULL  DEFAULT 'processing' COMMENT 'pending | processing | completed | failed | error',
+  mode                VARCHAR(10)          NULL  COMMENT 'test | live — from the API key prefix',
+  language            VARCHAR(2)       NOT NULL  DEFAULT 'en',
+  crop                VARCHAR(48)          NULL,
+  farmer_name         VARCHAR(160)         NULL,
+  farmer_mobile       VARCHAR(10)          NULL,
+  district            VARCHAR(120)         NULL,
+  taluka              VARCHAR(120)         NULL,
+  village             VARCHAR(120)         NULL,
+  survey_number       VARCHAR(60)          NULL,
+  latitude            DECIMAL(11,8)    NOT NULL,
+  longitude           DECIMAL(11,8)    NOT NULL,
+  area_value          DECIMAL(14,3)        NULL,
+  area_unit           VARCHAR(10)          NULL,
+  payment_reference   VARCHAR(64)          NULL  COMMENT 'Razorpay payment id (verified) — see razorpay_payment_id',
+  amount              DECIMAL(10,2)        NULL  COMMENT 'Price (INR) charged for this test, snapshotted at order time',
+  razorpay_order_id   VARCHAR(64)          NULL,
+  razorpay_payment_id VARCHAR(64)          NULL,
+  razorpay_signature  VARCHAR(128)         NULL  COMMENT 'Signature verified server-side before the order was saved',
+  report_json         JSON                 NULL  COMMENT 'MySoil full Report JSON once completed/failed',
+  request_json        JSON                 NULL  COMMENT 'Exact body sent to MySoil POST /reports',
+  api_http_status     SMALLINT             NULL  COMMENT 'HTTP status of MySoil last answer (NULL = no answer)',
+  api_response        JSON                 NULL  COMMENT 'MySoil last answer as received, or {error: ...}',
+  report_share_token            VARCHAR(64)  NULL  COMMENT 'Opaque token for the public report link — regenerated on every Share',
+  report_share_token_expires_at DATETIME     NULL,
+  report_shared_at              DATETIME     NULL  COMMENT 'Last successful WhatsApp send time',
+  report_share_status           JSON         NULL  COMMENT 'Last WhatsApp API response, or {error: ...}',
+  created_by_user_id  BIGINT UNSIGNED      NULL,
+  completed_at        DATETIME             NULL,
+  created_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_soil_tests_partner_order_id (partner_order_id),
+  UNIQUE KEY uq_soil_tests_report_share_token (report_share_token),
+  KEY ix_soil_tests_created_by (created_by_user_id),
+  KEY ix_soil_tests_created_at (created_at),
+
+  CONSTRAINT fk_soil_tests_created_by
+    FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='MySoil soil-test orders placed from My Soil Test';
+
+
+-- ─────────────────────────────────────────────────────────────
+-- 49. WHATSAPP_CONFIGS
+--     Single global row (id=1): WhatsApp Business (Cloud API) phone
+--     number id + access token + template name, used to share soil
+--     test report links. Edited by Leadership only, in Settings →
+--     WhatsApp Sharing. The access token is returned masked.
+-- ─────────────────────────────────────────────────────────────
+CREATE TABLE whatsapp_configs (
+  id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
+  phone_number_id     VARCHAR(64)      NOT NULL  DEFAULT '',
+  template_name       VARCHAR(120)     NOT NULL  DEFAULT '',
+  template_language   VARCHAR(10)      NOT NULL  DEFAULT 'en',
+  portal_base_url     VARCHAR(500)     NOT NULL  DEFAULT '',
+  is_active           TINYINT(1)       NOT NULL  DEFAULT 0,
+  access_token        VARCHAR(500)         NULL,
+  updated_by_user_id  BIGINT UNSIGNED      NULL,
+  created_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP,
+  updated_at          TIMESTAMP        NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  PRIMARY KEY (id),
+
+  CONSTRAINT fk_wac_updated_by
+    FOREIGN KEY (updated_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  COMMENT='Single global row — WhatsApp Business API connection settings';
 
 
 -- ─────────────────────────────────────────────────────────────

@@ -1,7 +1,6 @@
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { getFarmers, rejectFarmer, approveFarmer } from '@services/farmerService';
-import { useTableFilter }           from '@hooks/useTableFilter';
 import { useModal }                 from '@hooks/useModal';
 import { useAuth }                  from '@context/AuthContext';
 import { useToast }                 from '@hooks/useToast';
@@ -10,11 +9,7 @@ import VisitLogModal                from '@features/modals/VisitLogModal/VisitLo
 import Button                       from '@common/Button/Button';
 import { ROUTES }                   from '@constants/routes';
 
-const SEARCH_FIELDS = ['name', 'village', 'district', 'crop'];
-const FILTER_DEFS   = { crop: 'crop', status: 'planStatus' };
-
-const bandOf = (score) =>
-  score >= 70 ? 'high' : score >= 40 ? 'medium' : 'low';
+const DEFAULT_COUNTS = { all: 0, high: 0, medium: 0, low: 0, rejected: 0 };
 
 const TABS = [
   { id: 'all',      label: 'All Farmers',      icon: 'fas fa-users',              color: '#6b7280', bg: '#f3f4f6', desc: 'All assigned farmers' },
@@ -28,6 +23,13 @@ const REJECTED_TAB = { id: 'rejected', label: 'Rejected', icon: 'fas fa-times-ci
 export default function FarmersPage() {
   const [activeTab, setActiveTab] = useState('all');
   const [farmers, setFarmers]     = useState([]);
+  const [total, setTotal]         = useState(0);
+  const [counts, setCounts]       = useState(DEFAULT_COUNTS);
+  const [page, setPage]           = useState(1);
+  const [pageSize, setPageSize]   = useState(10);
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch]       = useState('');       // debounced value actually sent
+  const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading]     = useState(true);
   const visitModal                = useModal();
   const navigate                  = useNavigate();
@@ -43,43 +45,33 @@ export default function FarmersPage() {
   // Approval — no reason needed, so no modal; just an in-flight id for the button spinner
   const [approvingId, setApprovingId] = useState(null);
 
+  // Debounce the search box — same pattern used by My Soil Test's list.
+  useEffect(() => {
+    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 350);
+    return () => clearTimeout(t);
+  }, [searchInput]);
+
   const load = useCallback(() => {
     setLoading(true);
-    getFarmers({ limit: 500 })
-      .then(res => setFarmers(res.farmers))
+    getFarmers({
+      page, limit: pageSize, search, plan_status: statusFilter || undefined,
+      band: activeTab === 'all' ? undefined : activeTab,
+    })
+      .then((res) => {
+        setFarmers(res.farmers);
+        setTotal(res.total);
+        setCounts(res.counts ?? DEFAULT_COUNTS);
+      })
       .catch(console.error)
       .finally(() => setLoading(false));
-  }, []);
+  }, [page, pageSize, search, statusFilter, activeTab]);
 
   useEffect(() => { load(); }, [load]);
 
-  const bandFiltered = useMemo(() => {
-    if (activeTab === 'all')      return farmers;
-    if (activeTab === 'rejected') return farmers.filter(f => f.reviewStatus === 'rejected');
-    return farmers.filter(f => bandOf(f.adoptionScore) === activeTab);
-  }, [activeTab, farmers]);
+  // Any filter change starts back at page 1 — stale pages (e.g. page 4 of a now-5-row result) 404 silently otherwise.
+  function changeTab(id) { setActiveTab(id); setPage(1); }
+  function changeStatus(val) { setStatusFilter(val); setPage(1); }
 
-  const PAGE_SIZE = 10;
-  const [page, setPage] = useState(1);
-
-  const { filtered, searchQuery, setSearchQuery, filterValues, setFilterValue } =
-    useTableFilter(bandFiltered, SEARCH_FIELDS, FILTER_DEFS);
-
-  const counts = useMemo(() => ({
-    all:      farmers.length,
-    high:     farmers.filter(f => bandOf(f.adoptionScore) === 'high').length,
-    medium:   farmers.filter(f => bandOf(f.adoptionScore) === 'medium').length,
-    low:      farmers.filter(f => bandOf(f.adoptionScore) === 'low').length,
-    rejected: farmers.filter(f => f.reviewStatus === 'rejected').length,
-  }), [farmers]);
-
-  useEffect(() => setPage(1), [filtered]);
-
-  const pagedFarmers = useMemo(() =>
-    filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-  [filtered, page]);
-
-  const totalPages  = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const isTeamLead  = role === 'team_lead' || role === 'supervisor';
   const isRep       = role === 'agronomist' || role === 'data_entry_operator';
   const displayTabs = isRep ? [...TABS, REJECTED_TAB] : TABS;
@@ -121,15 +113,6 @@ export default function FarmersPage() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[40vh] text-muted-foreground gap-3">
-        <i className="fas fa-circle-notch fa-spin text-lg" />
-        <span className="text-sm">Loading farmers…</span>
-      </div>
-    );
-  }
-
   return (
     <div id="page-farmers" className="space-y-5">
 
@@ -140,7 +123,7 @@ export default function FarmersPage() {
             {isTeamLead ? 'Registered Farmers' : 'My Farmers'}
           </div>
           <div className="text-sm text-muted-foreground mt-0.5">
-            {farmers.length} farmers {isTeamLead ? 'registered by your team' : 'assigned'}
+            {counts.all} farmers {isTeamLead ? 'registered by your team' : 'assigned'}
             {activeTab === 'rejected'
               ? ` — ${counts.rejected} need re-editing`
               : ' — filtered by adoption readiness'}
@@ -165,7 +148,7 @@ export default function FarmersPage() {
           return (
             <button
               key={id}
-              onClick={() => setActiveTab(id)}
+              onClick={() => changeTab(id)}
               className={`rounded-2xl border-2 p-4 text-left transition-all hover:shadow-md ${active ? 'shadow-md' : 'border-border bg-card hover:border-gray-300'}`}
               style={active ? { borderColor: color, background: bg } : {}}
             >
@@ -189,27 +172,25 @@ export default function FarmersPage() {
           style={{ background: currentTab.bg, color: currentTab.color, border: `1px solid ${currentTab.color}30` }}>
           <i className={currentTab.icon} />
           <span>Showing <strong>{counts[activeTab]}</strong> {currentTab.label} farmers — {currentTab.desc}</span>
-          <button className="ml-auto underline underline-offset-2 font-semibold" onClick={() => setActiveTab('all')}>
+          <button className="ml-auto underline underline-offset-2 font-semibold" onClick={() => changeTab('all')}>
             Show All
           </button>
         </div>
       )}
 
       <FarmersTable
-        farmers={pagedFarmers}
+        farmers={farmers}
         role={role}
+        loading={loading}
         page={page}
         setPage={setPage}
-        totalPages={totalPages}
-        filteredCount={filtered.length}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        cropFilter={filterValues.crop ?? ''}
-        onCropChange={(val) => setFilterValue('crop', val)}
-        statusFilter={filterValues.status ?? ''}
-        onStatusChange={(val) => setFilterValue('status', val)}
-        totalCount={bandFiltered.length}
-        pageSize={PAGE_SIZE}
+        pageSize={pageSize}
+        setPageSize={(n) => { setPageSize(n); setPage(1); }}
+        total={total}
+        searchQuery={searchInput}
+        onSearchChange={setSearchInput}
+        statusFilter={statusFilter}
+        onStatusChange={changeStatus}
         onLogVisit={visitModal.openModal}
         onReject={handleRejectClick}
         onApprove={handleApprove}

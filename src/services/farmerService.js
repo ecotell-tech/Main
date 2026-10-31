@@ -112,14 +112,18 @@ function normalizeFarmer(f) {
 }
 
 /**
- * Fetch the paginated list of farmers.
- * @param {{ page?: number, limit?: number, search?: string, plan_status?: string }} [opts]
- * @returns {Promise<{ farmers: object[], total: number, page: number, pages: number }>}
+ * Fetch one page of farmers. Pagination, search, plan-status and the adoption-readiness
+ * band (tab) are all applied server-side — this never fetches more than one page.
+ * @param {{ page?: number, limit?: number, search?: string, plan_status?: string,
+ *           band?: 'high'|'medium'|'low'|'rejected' }} [opts]
+ * @returns {Promise<{ farmers: object[], total: number, page: number, pages: number,
+ *                     counts: { all: number, high: number, medium: number, low: number, rejected: number } }>}
  */
-export async function getFarmers({ page = 1, limit = 100, search, plan_status } = {}) {
+export async function getFarmers({ page = 1, limit = 10, search, plan_status, band } = {}) {
   const params = new URLSearchParams({ page, limit });
   if (search)      params.set('search',      search);
   if (plan_status) params.set('plan_status', plan_status);
+  if (band)        params.set('band',        band);
 
   const data = await apiFetch(`/farmers?${params}`);
   return {
