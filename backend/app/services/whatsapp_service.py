@@ -1,11 +1,12 @@
 """
-whatsapp_service.py — Sends the soil test report link to a farmer via the WhatsApp
-Business (Cloud API), using the Settings -> WhatsApp Sharing config.
+whatsapp_service.py — Sends WhatsApp Business (Cloud API) template messages, using the
+Settings -> WhatsApp Sharing config. Two message shapes are sent today:
+  - send_report_link: soil test report link (2 body variables: farmer name, link)
+  - send_otp:         farmer-portal login code (1 body variable: the code)
 
-Meta requires an approved Message Template to message a customer who hasn't
-messaged first (true for every farmer here) outside a 24h session window, so
-this always sends a `type: "template"` message. The approved template must
-have exactly 2 body variables: {{1}} farmer name, {{2}} the report link.
+Meta requires an approved Message Template to message a customer who hasn't messaged
+first (true for every farmer here) outside a 24h session window, so both always send a
+`type: "template"` message — never free-form text.
 """
 
 import logging
@@ -19,7 +20,7 @@ _SEND_TIMEOUT_SECONDS = 15
 _GRAPH_API_VERSION = "v21.0"
 
 
-async def send_report_link(config: WhatsappConfig, to_mobile: str, farmer_name: str, link: str) -> dict:
+async def _send_template(config: WhatsappConfig, to_mobile: str, template_name: str, body_params: list[str]) -> dict:
     """POST a template message to the WhatsApp Cloud API. Returns Meta's JSON response
     as-is on success, or {"error": "..."} if the request could not be made at all —
     never raises, so the caller can always store *something* for troubleshooting."""
@@ -29,14 +30,11 @@ async def send_report_link(config: WhatsappConfig, to_mobile: str, farmer_name: 
         "to": f"91{to_mobile}",
         "type": "template",
         "template": {
-            "name": config.template_name,
+            "name": template_name,
             "language": {"code": config.template_language or "en"},
             "components": [{
                 "type": "body",
-                "parameters": [
-                    {"type": "text", "text": farmer_name or "Farmer"},
-                    {"type": "text", "text": link},
-                ],
+                "parameters": [{"type": "text", "text": p} for p in body_params],
             }],
         },
     }
@@ -55,6 +53,16 @@ async def send_report_link(config: WhatsappConfig, to_mobile: str, farmer_name: 
     if not resp.is_success:
         _log.warning("WhatsApp send rejected (%s): %s", resp.status_code, data)
     return data if isinstance(data, dict) else {"error": str(data)}
+
+
+async def send_report_link(config: WhatsappConfig, to_mobile: str, farmer_name: str, link: str) -> dict:
+    """Approved template must have exactly 2 body variables: {{1}} farmer name, {{2}} the report link."""
+    return await _send_template(config, to_mobile, config.template_name, [farmer_name or "Farmer", link])
+
+
+async def send_otp(config: WhatsappConfig, to_mobile: str, otp: str) -> dict:
+    """Approved template must have exactly 1 body variable: {{1}} the OTP code."""
+    return await _send_template(config, to_mobile, config.otp_template_name, [otp])
 
 
 def is_success(response: dict) -> bool:

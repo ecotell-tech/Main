@@ -58,6 +58,10 @@ class SoilTest(Base):
     api_response    = Column(JSON, nullable=True)         # MySoil's last answer as received (or {"error": ...})
 
     created_by_user_id = Column(BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    # The farmer this order is for, when resolvable — NULL on legacy rows that predate this
+    # column and couldn't be matched by mobile at migration time. Always set on farmer-portal
+    # self-service orders; best-effort resolved by mobile on staff-placed orders.
+    farmer_id = Column(BigInteger, ForeignKey("farmers.id", ondelete="SET NULL"), nullable=True)
 
     completed_at = Column(DateTime, nullable=True)
     created_at   = Column(DateTime, nullable=False, server_default=func.now())

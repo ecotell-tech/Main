@@ -1,15 +1,17 @@
 import { useState, useEffect } from 'react';
 import QRCode from 'qrcode';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth }     from '@context/AuthContext';
+import { useFarmerAuth } from '@context/FarmerAuthContext';
 import { useToast }    from '@hooks/useToast';
 import { ROUTES }      from '@constants/routes';
 import { APP_CONFIG }  from '@constants/appConfig';
 import LoginBrandPanel     from '@features/auth/LoginBrandPanel/LoginBrandPanel';
 import PasswordLoginForm   from '@features/auth/PasswordLoginForm/PasswordLoginForm';
 import OtpLoginForm        from '@features/auth/OtpLoginForm/OtpLoginForm';
+import FarmerOtpLoginForm  from '@features/auth/FarmerOtpLoginForm/FarmerOtpLoginForm';
 
-const LOGIN_METHOD = Object.freeze({ PASSWORD: 'password', OTP: 'otp' });
+const LOGIN_METHOD = Object.freeze({ PASSWORD: 'password', OTP: 'otp', FARMER: 'farmer' });
 
 const ANDROID_APK_URL = `${window.location.origin}/downloads/app.apk`;
 
@@ -92,10 +94,14 @@ function DemoCredentialsPanel({ onFill }) {
 
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated } = useAuth();
+  const { isAuthenticated: isFarmerAuthenticated } = useFarmerAuth();
   const { showToast } = useToast();
 
-  const [activeMethod, setActiveMethod] = useState(LOGIN_METHOD.PASSWORD);
+  const [activeMethod, setActiveMethod] = useState(
+    location.state?.intent === 'farmer' ? LOGIN_METHOD.FARMER : LOGIN_METHOD.PASSWORD
+  );
   const [isMobile,     setIsMobile]     = useState(false);
   const [prefill,      setPrefill]      = useState(null);
 
@@ -109,6 +115,10 @@ export default function LoginPage() {
   }, [isAuthenticated, navigate]);
 
   useEffect(() => {
+    if (isFarmerAuthenticated) navigate('/farmer', { replace: true });
+  }, [isFarmerAuthenticated, navigate]);
+
+  useEffect(() => {
     const check = () => setIsMobile(window.innerWidth <= 768);
     check();
     window.addEventListener('resize', check);
@@ -117,6 +127,10 @@ export default function LoginPage() {
 
   function handleAuthSuccess() {
     navigate(ROUTES.abs.dashboard, { replace: true });
+  }
+
+  function handleFarmerAuthSuccess() {
+    navigate(location.state?.from?.pathname || '/farmer', { replace: true });
   }
 
   function handleAndroidDownloadClick() {
@@ -154,14 +168,15 @@ export default function LoginPage() {
           {/* Method tabs */}
           <div className="flex rounded-xl bg-muted p-1 mb-6" role="tablist" aria-label="Login method">
             {[
-              { method: LOGIN_METHOD.PASSWORD, icon: 'fas fa-lock',       label: 'Password Login' },
-              { method: LOGIN_METHOD.OTP,      icon: 'fas fa-mobile-alt', label: 'OTP Login' },
+              { method: LOGIN_METHOD.PASSWORD, icon: 'fas fa-lock',       label: 'Password' },
+              { method: LOGIN_METHOD.OTP,      icon: 'fas fa-mobile-alt', label: 'Staff OTP' },
+              { method: LOGIN_METHOD.FARMER,   icon: 'fas fa-leaf',       label: 'Farmer Login' },
             ].map(({ method, icon, label }) => (
               <button
                 key={method}
                 role="tab"
                 aria-selected={activeMethod === method}
-                className={`flex-1 flex items-center justify-center gap-1.5 text-xs font-semibold py-2 rounded-lg transition-all ${
+                className={`flex-1 flex items-center justify-center gap-1.5 text-[0.7rem] font-semibold py-2 rounded-lg transition-all ${
                   activeMethod === method
                     ? 'bg-white text-primary shadow-sm'
                     : 'text-muted-foreground hover:text-foreground'
@@ -175,17 +190,16 @@ export default function LoginPage() {
 
           {/* Active form */}
           <div role="tabpanel">
-            {activeMethod === LOGIN_METHOD.PASSWORD
-              ? <PasswordLoginForm onSuccess={handleAuthSuccess} prefill={prefill} />
-              : <OtpLoginForm      onSuccess={handleAuthSuccess} />
-            }
+            {activeMethod === LOGIN_METHOD.PASSWORD && <PasswordLoginForm onSuccess={handleAuthSuccess} prefill={prefill} />}
+            {activeMethod === LOGIN_METHOD.OTP      && <OtpLoginForm      onSuccess={handleAuthSuccess} />}
+            {activeMethod === LOGIN_METHOD.FARMER   && <FarmerOtpLoginForm onSuccess={handleFarmerAuthSuccess} />}
           </div>
 
           {/* Android app banner */}
           <AndroidAppBanner onDownload={handleAndroidDownloadClick} />
 
           {/* Demo credentials (dev only) */}
-          {import.meta.env.VITE_APP_ENV === 'development' && (
+          {activeMethod !== LOGIN_METHOD.FARMER && import.meta.env.VITE_APP_ENV === 'development' && (
             <DemoCredentialsPanel onFill={handleDemoFill} />
           )}
 

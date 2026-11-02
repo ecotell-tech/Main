@@ -15,6 +15,7 @@ from app.routers import (
     auth, farmers, visits, dashboard, reports, admin, geography, plans, master,
     form_config, sms_gateway_config, territory, system_backup, notification_preference,
     mysoil_api_config, soil_test, razorpay_config, whatsapp_config, public_soil_test,
+    farmer_auth, farmer_portal,
 )
 
 # Ensure base upload directory exists at startup.
@@ -218,6 +219,20 @@ _ADD_FARMERS_REVIEW_STATUS_INDEX = text(
     "ALTER TABLE farmers ADD INDEX idx_farmers_review_status (review_status)"
 )
 
+# Migration 024 — farmer self-service portal: soil_tests.farmer_id link + WhatsApp OTP template
+_ADD_SOIL_FARMER_ID = text(
+    "ALTER TABLE soil_tests ADD COLUMN farmer_id BIGINT UNSIGNED NULL, "
+    "ADD CONSTRAINT fk_soil_tests_farmer FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL, "
+    "ADD INDEX idx_soil_tests_farmer_id (farmer_id)"
+)
+_BACKFILL_SOIL_FARMER_ID = text(
+    "UPDATE soil_tests st JOIN farmers f ON st.farmer_mobile = f.mobile "
+    "SET st.farmer_id = f.id WHERE st.farmer_id IS NULL AND st.farmer_mobile IS NOT NULL"
+)
+_ADD_WHATSAPP_OTP_TEMPLATE = text(
+    "ALTER TABLE whatsapp_configs ADD COLUMN otp_template_name VARCHAR(120) NOT NULL DEFAULT ''"
+)
+
 # Migration 012 — Crop Master activate/deactivate
 _ADD_CROP_IS_ACTIVE = text(
     "ALTER TABLE crops ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1"
@@ -323,6 +338,9 @@ async def lifespan(app: FastAPI):
         (_ADD_SOIL_SHARE_STATUS,        "soil_tests.report_share_status column"),
         (_ADD_FARMERS_IS_DRAFT_CREATED_INDEX, "farmers.idx_farmers_is_draft_created index"),
         (_ADD_FARMERS_REVIEW_STATUS_INDEX,    "farmers.idx_farmers_review_status index"),
+        (_ADD_SOIL_FARMER_ID,          "soil_tests.farmer_id column"),
+        (_BACKFILL_SOIL_FARMER_ID,     "soil_tests.farmer_id backfill by mobile"),
+        (_ADD_WHATSAPP_OTP_TEMPLATE,   "whatsapp_configs.otp_template_name column"),
         (_ADD_CROP_IS_ACTIVE,          "crops.is_active column"),
         (_ADD_AADHAAR_ENCRYPTED,       "farmers.aadhaar_encrypted column"),
         (_ADD_BANK_ACCOUNT_ENCRYPTED,  "farmers.bank_account_encrypted column"),
@@ -413,6 +431,8 @@ app.include_router(mysoil_api_config.router, prefix="/settings/mysoil-api", tags
 app.include_router(razorpay_config.router, prefix="/settings/razorpay-config", tags=["Settings"])
 app.include_router(whatsapp_config.router, prefix="/settings/whatsapp-config", tags=["Settings"])
 app.include_router(public_soil_test.router, prefix="/public", tags=["Public"])
+app.include_router(farmer_auth.router, prefix="/farmer-auth", tags=["Farmer Portal"])
+app.include_router(farmer_portal.router, prefix="/farmer-portal", tags=["Farmer Portal"])
 app.include_router(territory.router, prefix="/territory-assignments", tags=["Territory"])
 app.include_router(system_backup.router, prefix="/admin/backups", tags=["Admin"])
 app.include_router(notification_preference.router, prefix="/settings/notifications", tags=["Settings"])

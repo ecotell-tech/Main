@@ -36,6 +36,7 @@ class WhatsappConfigService:
         fields = {
             "phone_number_id": data.phone_number_id,
             "template_name": data.template_name,
+            "otp_template_name": data.otp_template_name,
             "template_language": data.template_language or "en",
             "portal_base_url": data.portal_base_url,
             "is_active": data.is_active,

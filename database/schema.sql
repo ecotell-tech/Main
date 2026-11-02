@@ -1588,6 +1588,7 @@ CREATE TABLE soil_tests (
   report_shared_at              DATETIME     NULL  COMMENT 'Last successful WhatsApp send time',
   report_share_status           JSON         NULL  COMMENT 'Last WhatsApp API response, or {error: ...}',
   created_by_user_id  BIGINT UNSIGNED      NULL,
+  farmer_id           BIGINT UNSIGNED      NULL  COMMENT 'The farmer this order is for, when resolvable — lets the farmer portal show their own orders',
   completed_at        DATETIME             NULL,
   created_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP,
   updated_at          DATETIME         NOT NULL  DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -1597,9 +1598,12 @@ CREATE TABLE soil_tests (
   UNIQUE KEY uq_soil_tests_report_share_token (report_share_token),
   KEY ix_soil_tests_created_by (created_by_user_id),
   KEY ix_soil_tests_created_at (created_at),
+  KEY idx_soil_tests_farmer_id (farmer_id),
 
   CONSTRAINT fk_soil_tests_created_by
-    FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+    FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_soil_tests_farmer
+    FOREIGN KEY (farmer_id) REFERENCES farmers(id) ON DELETE SET NULL
 ) ENGINE=InnoDB
   COMMENT='MySoil soil-test orders placed from My Soil Test';
 
@@ -1614,7 +1618,8 @@ CREATE TABLE soil_tests (
 CREATE TABLE whatsapp_configs (
   id                  BIGINT UNSIGNED  NOT NULL AUTO_INCREMENT,
   phone_number_id     VARCHAR(64)      NOT NULL  DEFAULT '',
-  template_name       VARCHAR(120)     NOT NULL  DEFAULT '',
+  template_name       VARCHAR(120)     NOT NULL  DEFAULT ''  COMMENT 'Soil-test report-link template',
+  otp_template_name   VARCHAR(120)     NOT NULL  DEFAULT ''  COMMENT 'Farmer-portal login OTP template',
   template_language   VARCHAR(10)      NOT NULL  DEFAULT 'en',
   portal_base_url     VARCHAR(500)     NOT NULL  DEFAULT '',
   is_active           TINYINT(1)       NOT NULL  DEFAULT 0,

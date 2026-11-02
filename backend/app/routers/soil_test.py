@@ -166,8 +166,18 @@ async def order_soil_test(
 
     payload = body.model_dump(exclude_none=True, exclude={"razorpayOrderId", "razorpayPaymentId", "razorpaySignature"})
 
+    # Best-effort link to a real farmers row by mobile, so this order shows up if that
+    # farmer later logs into the farmer portal — never blocks the order if no match.
+    farmer_id = None
+    if body.farmer and body.farmer.mobile:
+        from app.services.farmer_service import FarmerRepository  # local: avoid a router-level import cycle
+        matched = await FarmerRepository(soil_service.db).get_by_mobile(body.farmer.mobile)
+        farmer_id = matched.id if matched else None
+
     # 1) Save first — the order exists in the list even if MySoil then errors, rejects or times out.
-    row = await soil_service.begin_order(payload, _key_mode(config.api_key), current_user, config.base_amount, **razorpay_fields)
+    row = await soil_service.begin_order(
+        payload, _key_mode(config.api_key), current_user.id, config.base_amount, farmer_id=farmer_id, **razorpay_fields
+    )
 
     # 2) Send it to MySoil and store the answer.
     return await _submit_to_mysoil(config, soil_service, row, payload)

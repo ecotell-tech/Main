@@ -785,7 +785,7 @@ function WhatsAppConfigPanel() {
   const [saving,  setSaving]  = useState(false);
   const [saved,   setSaved]   = useState(null);          // last config from server
   const [form,    setForm]    = useState({
-    phoneNumberId: '', accessToken: '', templateName: '', templateLanguage: 'en', portalBaseUrl: '', isActive: false,
+    phoneNumberId: '', accessToken: '', templateName: '', otpTemplateName: '', templateLanguage: 'en', portalBaseUrl: '', isActive: false,
   });
   const [showToken, setShowToken] = useState(false);
 
@@ -797,6 +797,7 @@ function WhatsAppConfigPanel() {
         setSaved(cfg);
         setForm({
           phoneNumberId: cfg.phoneNumberId || '', accessToken: '', templateName: cfg.templateName || '',
+          otpTemplateName: cfg.otpTemplateName || '',
           templateLanguage: cfg.templateLanguage || 'en', portalBaseUrl: cfg.portalBaseUrl || '', isActive: cfg.isActive,
         });
       })
@@ -816,6 +817,7 @@ function WhatsAppConfigPanel() {
       await saveWhatsappConfig({
         phoneNumberId: form.phoneNumberId.trim(),
         templateName: form.templateName.trim(),
+        otpTemplateName: form.otpTemplateName.trim(),
         templateLanguage: form.templateLanguage.trim() || 'en',
         portalBaseUrl: form.portalBaseUrl.trim(),
         isActive: form.isActive,
@@ -825,6 +827,7 @@ function WhatsAppConfigPanel() {
       setSaved(cfg);
       setForm({
         phoneNumberId: cfg.phoneNumberId || '', accessToken: '', templateName: cfg.templateName || '',
+        otpTemplateName: cfg.otpTemplateName || '',
         templateLanguage: cfg.templateLanguage || 'en', portalBaseUrl: cfg.portalBaseUrl || '', isActive: cfg.isActive,
       });
       showToast('WhatsApp configuration saved.', 'success');
@@ -853,7 +856,7 @@ function WhatsAppConfigPanel() {
 
       <div className="flex items-start gap-2.5 px-4 py-3 rounded-lg bg-blue-50 border border-blue-100 text-xs text-blue-700">
         <i className="fas fa-circle-info shrink-0 mt-0.5" />
-        The approved WhatsApp template must have exactly 2 body variables, in order: the farmer's name, then the report link.
+        Two separate approved templates are needed: the report-link template has exactly 2 body variables (farmer's name, then the link); the OTP template below has exactly 1 (the code).
       </div>
 
       <div className="space-y-4 max-w-xl">
@@ -893,7 +896,7 @@ function WhatsAppConfigPanel() {
 
         <div className="grid grid-cols-[1fr_8rem] gap-3">
           <div>
-            <label className="block text-xs font-semibold mb-1.5 text-foreground">Template name</label>
+            <label className="block text-xs font-semibold mb-1.5 text-foreground">Report-link template name</label>
             <input
               type="text"
               value={form.templateName}
@@ -914,6 +917,21 @@ function WhatsAppConfigPanel() {
               className={inputCls}
             />
           </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold mb-1.5 text-foreground">Farmer-portal OTP template name</label>
+          <input
+            type="text"
+            value={form.otpTemplateName}
+            onChange={(e) => setForm((f) => ({ ...f, otpTemplateName: e.target.value }))}
+            placeholder="e.g. farmer_login_otp"
+            autoComplete="off"
+            className={inputCls}
+          />
+          <p className="text-xs text-muted-foreground mt-1.5">
+            A separate approved template with exactly 1 body variable (the 6-digit code) — used when a farmer logs into the self-service portal. Leave blank to keep logging the code server-side only (dev mode).
+          </p>
         </div>
 
         <div>

@@ -13,6 +13,7 @@ class WhatsappConfigOut(BaseModel):
 
     phone_number_id:       str = ""
     template_name:         str = ""
+    otp_template_name:     str = ""
     template_language:     str = "en"
     portal_base_url:       str = ""
     is_active:              bool = False
@@ -26,6 +27,7 @@ class WhatsappConfigOut(BaseModel):
         return cls(
             phone_number_id=config.phone_number_id or "",
             template_name=config.template_name or "",
+            otp_template_name=config.otp_template_name or "",
             template_language=config.template_language or "en",
             portal_base_url=config.portal_base_url or "",
             is_active=bool(config.is_active),
@@ -42,6 +44,7 @@ class WhatsappConfigUpdate(BaseModel):
     """
     phone_number_id:   str = ""
     template_name:     str = ""
+    otp_template_name: str = ""
     template_language: str = "en"
     portal_base_url:   str = ""
     is_active:          bool = False
@@ -55,7 +58,7 @@ class WhatsappConfigUpdate(BaseModel):
             raise PydanticCustomError("portal_base_url_https", "Portal URL must start with https://")
         return v
 
-    @field_validator("phone_number_id", "template_name", "template_language")
+    @field_validator("phone_number_id", "template_name", "otp_template_name", "template_language")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip() if v else v

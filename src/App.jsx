@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from '@context/AuthContext';
+import { FarmerAuthProvider } from '@context/FarmerAuthContext';
 import { ToastProvider } from '@context/ToastContext';
 import { PermissionsProvider } from '@context/PermissionsContext';
 import { ModuleAccessProvider } from '@context/ModuleAccessContext';
@@ -11,6 +12,10 @@ import AppLayout from '@layout/AppLayout/AppLayout';
 import LoginPage from '@features/auth/LoginPage/LoginPage';
 import PublicReportPage from '@features/soilTest/PublicReportPage/PublicReportPage';
 import ProtectedRoute from '@components/common/ProtectedRoute/ProtectedRoute';
+import FarmerProtectedRoute from '@components/common/FarmerProtectedRoute/FarmerProtectedRoute';
+import FarmerLayout from '@layout/FarmerLayout/FarmerLayout';
+import FarmerDashboardPage from '@features/farmerPortal/FarmerDashboardPage/FarmerDashboardPage';
+import FarmerNewTestPage from '@features/farmerPortal/FarmerNewTestPage/FarmerNewTestPage';
 import ToastContainer from '@common/Toast/ToastContainer';
 
 /**
@@ -23,6 +28,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
+        <FarmerAuthProvider>
         <PermissionsProvider>
           <ModuleAccessProvider>
           <FormConfigProvider>
@@ -31,6 +37,21 @@ export default function App() {
             {/* Public — no login required */}
             <Route path={ROUTES.LOGIN} element={<LoginPage />} />
             <Route path={ROUTES.PUBLIC_SOIL_REPORT} element={<PublicReportPage />} />
+
+            {/* Farmer self-service portal — separate session from staff (see FarmerAuthContext),
+                but logs in through the same LoginPage (Farmer Login tab) and reuses the same
+                sidebar-shell visual language via FarmerLayout. */}
+            <Route
+              path="/farmer"
+              element={
+                <FarmerProtectedRoute>
+                  <FarmerLayout />
+                </FarmerProtectedRoute>
+              }
+            >
+              <Route index element={<FarmerDashboardPage />} />
+              <Route path="new-test" element={<FarmerNewTestPage />} />
+            </Route>
 
             {/* Protected shell — all registered routes rendered inside */}
             <Route
@@ -71,6 +92,7 @@ export default function App() {
           </FormConfigProvider>
           </ModuleAccessProvider>
         </PermissionsProvider>
+        </FarmerAuthProvider>
       </AuthProvider>
     </BrowserRouter>
   );
