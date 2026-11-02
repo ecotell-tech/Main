@@ -62,11 +62,17 @@ class SoilTestService:
         return user.role.name in VIEW_ALL_ROLES or row.created_by_user_id == user.id
 
     async def begin_order(
-        self, order: dict[str, Any], mode: Optional[str], user: User, amount: Optional[Any] = None,
-        razorpay_order_id: Optional[str] = None, razorpay_payment_id: Optional[str] = None,
-        razorpay_signature: Optional[str] = None,
+        self, order: dict[str, Any], mode: Optional[str], created_by_user_id: Optional[int] = None,
+        amount: Optional[Any] = None, razorpay_order_id: Optional[str] = None,
+        razorpay_payment_id: Optional[str] = None, razorpay_signature: Optional[str] = None,
+        farmer_id: Optional[int] = None,
     ) -> SoilTest:
-        """Save the order *before* MySoil is called, so it exists (and shows in the list) whatever happens next."""
+        """Save the order *before* MySoil is called, so it exists (and shows in the list) whatever happens next.
+
+        created_by_user_id: the staff member who placed it (None for a farmer-portal self-service order).
+        farmer_id: the farmer it's for, when resolvable — always set on farmer-portal orders, best-effort
+        resolved by mobile on staff-placed ones (see routers/soil_test.py and routers/farmer_portal.py).
+        """
         loc, farmer, area = order["location"], order.get("farmer") or {}, order.get("area") or {}
         existing = await self.repo.get_by_order_id(order["partnerOrderId"])
         if existing and existing.report_id:
@@ -98,9 +104,13 @@ class SoilTestService:
             fields["razorpay_payment_id"] = razorpay_payment_id
             fields["razorpay_signature"] = razorpay_signature
             fields["payment_reference"] = razorpay_payment_id
+        if farmer_id is not None and (existing is None or existing.farmer_id is None):
+            fields["farmer_id"] = farmer_id
         if existing:  # an earlier attempt that never got an accepted answer — same owner, refreshed details
             return await self.repo.update(existing, **fields)
-        obj = await self.repo.create(partner_order_id=order["partnerOrderId"], created_by_user_id=user.id, **fields)
+        obj = await self.repo.create(
+            partner_order_id=order["partnerOrderId"], created_by_user_id=created_by_user_id, **fields
+        )
         return await self.repo.save(obj)
 
     async def get_user_with_role(self, user_id: Optional[int]) -> Optional[User]:
@@ -199,6 +209,11 @@ class SoilTestService:
         total = (await self.db.execute(select(func.count()).select_from(q.order_by(None).subquery()))).scalar_one()
         rows = (await self.db.execute(q.offset(params.offset).limit(params.limit))).all()
         return [(r[0], r[1]) for r in rows], total
+
+    async def list_for_farmer(self, farmer_id: int, params: PageParams) -> tuple[list[SoilTest], int]:
+        """A farmer's own orders only — the farmer-portal counterpart to list_for_user."""
+        q = select(SoilTest).where(SoilTest.farmer_id == farmer_id).order_by(SoilTest.created_at.desc(), SoilTest.id.desc())
+        return await self.repo.paginate(q, params)
 
 
 def get_soil_test_service(db: AsyncSession = Depends(get_db)) -> SoilTestService:

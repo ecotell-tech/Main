@@ -28,6 +28,11 @@ async def get_current_user(
     user_id: Optional[str] = payload.get("sub")
     if user_id is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token payload")
+    # Farmer tokens (see app/dependencies/farmer_auth.py) carry "type": "farmer" and use
+    # farmers.id as their sub — reject them here so they can never be mistaken for a
+    # users.id, which is a separate auto-increment sequence that can collide in value.
+    if payload.get("type") == "farmer":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token for this endpoint")
 
     # Eagerly load role + permissions to avoid MissingGreenlet in async context
     result = await db.execute(
