@@ -18,6 +18,17 @@ class OtpVerifyRequest(BaseModel):
 
 class OtpSentResponse(BaseModel):
     expires_in: int   # seconds — the real server-side OTP TTL
+    # Set whenever there's no real SMS gateway send wired up (see AuthService.request_otp) —
+    # the login screen shows it directly instead of leaving staff with no way to sign in.
+    # Never set alongside an actual SMS send.
+    dev_otp: str | None = None
+
+
+class OtpAvailabilityResponse(BaseModel):
+    # Whether a Leadership user has set up and enabled an SMS gateway — the login page
+    # hides the "Staff OTP" tab entirely while this is false, since there would be no
+    # way to actually receive the code.
+    available: bool
 
 
 class UserPublic(BaseModel):

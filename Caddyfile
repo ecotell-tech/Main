@@ -14,6 +14,15 @@
 	# Static frontend (SPA fallback to index.html)
 	handle {
 		root * /srv
+
+		# Vite content-hashes every file under /assets — safe to cache forever;
+		# a new deploy ships new filenames, so there's never a stale-cache issue.
+		# Without this, every page load does a conditional-GET round trip per
+		# chunk, which adds up badly on the high-latency mobile networks this
+		# app's farmer users are often on.
+		@hashedAssets path /assets/*
+		header @hashedAssets Cache-Control "public, max-age=31536000, immutable"
+
 		try_files {path} /index.html
 		file_server
 	}

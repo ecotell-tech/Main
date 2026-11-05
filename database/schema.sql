@@ -498,7 +498,7 @@ CREATE TABLE farmers (
   last_name             VARCHAR(60)          NULL,
   name                  VARCHAR(120)     NOT NULL  COMMENT 'Computed full name for display / search',
   initials              VARCHAR(5)           NULL,
-  mobile                VARCHAR(15)      NOT NULL,
+  mobile                VARCHAR(15)          NULL  COMMENT 'Optional — bulk-imported rows may have none on file',
   alt_mobile            VARCHAR(15)          NULL,
   gender                ENUM('male','female','other') NULL,
   dob                   DATE                 NULL,

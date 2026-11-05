@@ -98,12 +98,32 @@ export async function signIn(mobile, password) {
 }
 
 /**
+ * Whether a Leadership user has set up and enabled an SMS gateway — the login
+ * page uses this to decide whether the "Staff OTP" tab is worth showing at all.
+ * Public endpoint, callable before the user is signed in.
+ *
+ * @returns {Promise<boolean>}
+ */
+export async function isOtpAvailable() {
+  const BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+  try {
+    const response = await fetch(`${BASE}/auth/otp-available`);
+    if (!response.ok) return false;
+    const { available } = await response.json();
+    return !!available;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Request an OTP be generated for this mobile number.
- * No SMS gateway send integration exists yet — the backend logs the code
- * server-side (visible via `docker logs backend`) instead of texting it.
+ * No SMS gateway send integration exists yet, so the server always returns
+ * dev_otp alongside the real code (also logged server-side, visible via
+ * `docker logs backend`) — otherwise staff would have no way to receive it.
  *
  * @param {string} mobile
- * @returns {Promise<{ expiresIn: number }>} Real server-side OTP TTL in seconds.
+ * @returns {Promise<{ expiresIn: number, devOtp: string | null }>}
  */
 export async function sendOtp(mobile) {
   const BASE = import.meta.env.VITE_API_BASE_URL ?? '';
@@ -123,8 +143,8 @@ export async function sendOtp(mobile) {
     throw new Error(data.detail ?? 'Failed to send OTP.');
   }
 
-  const { expires_in } = await response.json();
-  return { expiresIn: expires_in };
+  const { expires_in, dev_otp } = await response.json();
+  return { expiresIn: expires_in, devOtp: dev_otp ?? null };
 }
 
 /**

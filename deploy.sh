@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Production deploy: pull latest code, rebuild, migrate the DB, restart the
 # prod stack. One command does everything needed for a deploy.
-# Usage: ./deploy.sh   (run from the repo root on the VPS)
+# Usage: ./deploy.sh              (deploys whatever branch is currently checked
+#                                  out on the VPS — no merge-to-main required)
+#        ./deploy.sh some-branch  (checks out and deploys that branch instead)
+#   Run from the repo root on the VPS.
 #
 # Do NOT run this as `sh deploy.sh` or `sh ./deploy.sh` — explicitly naming a
 # shell that way ignores the #!/usr/bin/env bash line above and forces `sh`
@@ -22,8 +25,19 @@ mkdir -p backups
 # produces — see .env.production.example).
 COMPOSE="docker compose -f docker-compose.prod.yml --env-file .env.production"
 
-echo "==> Pulling latest code"
-git pull origin main
+# Deploys whatever branch is already checked out here by default — so merging
+# a feature branch into main is no longer a precondition for deploying it.
+# Pass a branch name as $1 to check out and deploy a specific one instead.
+DEPLOY_BRANCH="${1:-$(git rev-parse --abbrev-ref HEAD)}"
+if [ "$DEPLOY_BRANCH" = "HEAD" ]; then
+  echo "ERROR: repo is in a detached-HEAD state — checkout a branch first, or pass one as \$1."
+  exit 1
+fi
+
+echo "==> Deploying branch: $DEPLOY_BRANCH"
+git fetch origin "$DEPLOY_BRANCH"
+git checkout "$DEPLOY_BRANCH"
+git pull origin "$DEPLOY_BRANCH"
 
 echo "==> Checking .env.production"
 required_vars=(DOMAIN ACME_EMAIL SERVER_IP MYSQL_DATABASE MYSQL_USER MYSQL_PASSWORD MYSQL_ROOT_PASSWORD)
@@ -183,5 +197,5 @@ else
   echo "WARNING: localhost:80 did not respond — check the logs above"
 fi
 
-echo "==> Done"
+echo "==> Done — deployed branch: $DEPLOY_BRANCH"
 echo "    Backups for this run are in ./backups/ (last $BACKUP_RETENTION kept)."

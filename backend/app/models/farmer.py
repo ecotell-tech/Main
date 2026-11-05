@@ -18,7 +18,10 @@ class Farmer(SoftDeleteMixin, Base):
     last_name     = Column(String(60))
     name          = Column(String(120), nullable=False)
     initials      = Column(String(5))
-    mobile        = Column(String(15),  nullable=False, unique=True)
+    # Nullable — bulk import may not have a mobile number for every row; MySQL's
+    # unique index treats each NULL as distinct, so multiple farmers without one
+    # don't collide. Real numbers are still enforced unique.
+    mobile        = Column(String(15),  nullable=True, unique=True)
     alt_mobile    = Column(String(15))
     gender        = Column(Enum("male", "female", "other"))
     dob           = Column(Date)

@@ -61,6 +61,15 @@ class AuthService:
         )
         return result.scalar_one_or_none()
 
+    async def otp_available(self) -> bool:
+        """Whether a Leadership user has set up and enabled an SMS gateway. Used to decide
+        whether the login page's "Staff OTP" tab is worth showing at all — otherwise staff
+        would pick it and have no real way to receive a code."""
+        from app.services.sms_gateway_config_service import SmsGatewayConfigService  # local: avoid a service-to-service import cycle
+
+        config = await SmsGatewayConfigService(self.db).get_config()
+        return bool(config and config.is_active and config.request_url.strip())
+
     async def login(self, mobile: str, password: str) -> TokenResponse:
         user = await self._get_active_user(mobile)
 
@@ -72,10 +81,15 @@ class AuthService:
 
         return self._issue_token(user)
 
-    async def request_otp(self, mobile: str) -> int:
-        """Generate and store an OTP. Returns its TTL in seconds so the
-        caller (frontend countdown timer) always matches the real value —
-        no separate hardcoded expiry duplicated on the client."""
+    async def request_otp(self, mobile: str) -> tuple[int, str | None]:
+        """Generate and store an OTP. Returns (ttl_seconds, dev_otp) — dev_otp is the
+        plaintext code, returned to the caller ONLY because no SMS gateway send
+        integration is wired up yet (SmsGatewayConfigPage only stores provider config,
+        nothing actually sends through it). Without this, staff have no way to receive
+        the code at all, so OTP login would be unusable. Also logged server-side at
+        WARNING level for visibility. Once a real SMS send is wired up, this should
+        mirror FarmerAuthService._deliver_otp: only set dev_otp when delivery didn't
+        actually happen."""
         user = await self._get_active_user(mobile)
         if not user or user.status != "active":
             raise unauthorized("No active account found for this mobile number")
@@ -85,12 +99,8 @@ class AuthService:
         await self.redis.set(f"otp:{mobile}", otp, ex=ttl)
         await self.redis.delete(f"otp_attempts:{mobile}")
 
-        # No SMS gateway send integration is wired up yet (SmsGatewayConfigPage
-        # only stores provider config) — log the code so it's visible to
-        # developers/testers instead of silently disappearing. WARNING level
-        # so it's visible under the app's default logging config.
         logger.warning("[DEV OTP] %s -> %s (expires in %ss)", mobile, otp, ttl)
-        return ttl
+        return ttl, otp
 
     async def verify_otp(self, mobile: str, otp: str) -> TokenResponse:
         attempts_key = f"otp_attempts:{mobile}"

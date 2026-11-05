@@ -72,7 +72,9 @@ export async function createRazorpayOrder() {
 /**
  * Send the farmer a WhatsApp message with a link to their completed report.
  * Mints a fresh share link each time — any earlier link stops working.
- * @returns {Promise<{ ok: boolean, shared_at: string|null, error: string|null }>}
+ * `link` is always returned even when WhatsApp isn't configured, so the
+ * caller can offer it to copy/send manually instead of just failing.
+ * @returns {Promise<{ ok: boolean, shared_at: string|null, link: string|null, error: string|null }>}
  */
 export async function shareSoilTestReport(id) {
   return apiFetch(`/soil-test/orders/${id}/share`, { method: 'POST' });

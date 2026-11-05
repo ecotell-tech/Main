@@ -1395,7 +1395,9 @@ export default function RegisterFarmerPage() {
       setStep(idx);
       saveSession(idx, form, draftId);
     } else {
-      const errs = VALIDATORS[step](form);
+      const stepId = enabledSteps[step]?.id ?? '';
+      const baseValidate = VALIDATOR_BY_ID[stepId] ?? (() => ({}));
+      const errs = baseValidate(form);
       if (Object.keys(errs).length) { setErrors(errs); scrollToFirstError(); return; }
       setErrors({});
       setStep(idx);

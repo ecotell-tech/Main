@@ -18,6 +18,13 @@ class FarmerOtpSentResponse(BaseModel):
     dev_otp: str | None = None
 
 
+class FarmerOtpAvailabilityResponse(BaseModel):
+    # Whether a Leadership user has set up and enabled WhatsApp sharing — the login page
+    # hides the "Farmer Login" tab entirely while this is false, since there would be no
+    # way to actually receive the code.
+    available: bool
+
+
 class FarmerPublic(BaseModel):
     id:            int
     name:          str

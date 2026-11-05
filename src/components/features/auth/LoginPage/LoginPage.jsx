@@ -10,6 +10,8 @@ import LoginBrandPanel     from '@features/auth/LoginBrandPanel/LoginBrandPanel'
 import PasswordLoginForm   from '@features/auth/PasswordLoginForm/PasswordLoginForm';
 import OtpLoginForm        from '@features/auth/OtpLoginForm/OtpLoginForm';
 import FarmerOtpLoginForm  from '@features/auth/FarmerOtpLoginForm/FarmerOtpLoginForm';
+import { isOtpAvailable }  from '@services/authService';
+import { isOtpAvailable as isFarmerOtpAvailable } from '@services/farmerPortalService';
 
 const LOGIN_METHOD = Object.freeze({ PASSWORD: 'password', OTP: 'otp', FARMER: 'farmer' });
 
@@ -104,11 +106,25 @@ export default function LoginPage() {
   );
   const [isMobile,     setIsMobile]     = useState(false);
   const [prefill,      setPrefill]      = useState(null);
+  const [otpAvailable, setOtpAvailable] = useState(false);             // hidden until confirmed an SMS gateway is actually configured
+  const [farmerOtpAvailable, setFarmerOtpAvailable] = useState(false); // hidden until confirmed WhatsApp sharing is actually configured
 
   function handleDemoFill(mobile, password) {
     setActiveMethod(LOGIN_METHOD.PASSWORD);
     setPrefill({ mobile, password });
   }
+
+  useEffect(() => {
+    isOtpAvailable().then((available) => {
+      setOtpAvailable(available);
+      // The tab it was on just disappeared — fall back to Password instead of a blank panel.
+      if (!available) setActiveMethod((m) => (m === LOGIN_METHOD.OTP ? LOGIN_METHOD.PASSWORD : m));
+    });
+    isFarmerOtpAvailable().then((available) => {
+      setFarmerOtpAvailable(available);
+      if (!available) setActiveMethod((m) => (m === LOGIN_METHOD.FARMER ? LOGIN_METHOD.PASSWORD : m));
+    });
+  }, []);
 
   useEffect(() => {
     if (isAuthenticated) navigate(ROUTES.abs.dashboard, { replace: true });
@@ -169,8 +185,8 @@ export default function LoginPage() {
           <div className="flex rounded-xl bg-muted p-1 mb-6" role="tablist" aria-label="Login method">
             {[
               { method: LOGIN_METHOD.PASSWORD, icon: 'fas fa-lock',       label: 'Password' },
-              { method: LOGIN_METHOD.OTP,      icon: 'fas fa-mobile-alt', label: 'Staff OTP' },
-              { method: LOGIN_METHOD.FARMER,   icon: 'fas fa-leaf',       label: 'Farmer Login' },
+              ...(otpAvailable ? [{ method: LOGIN_METHOD.OTP, icon: 'fas fa-mobile-alt', label: 'Staff OTP' }] : []),
+              ...(farmerOtpAvailable ? [{ method: LOGIN_METHOD.FARMER, icon: 'fas fa-leaf', label: 'Farmer Login' }] : []),
             ].map(({ method, icon, label }) => (
               <button
                 key={method}

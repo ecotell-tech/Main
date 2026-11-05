@@ -20,14 +20,12 @@ const AREA_UNITS = [
 const LAT_RANGE = [6, 38];
 const LNG_RANGE = [68, 98];
 
-// TEMPORARY: sample values (from the MySoil spec's example order) so the form
-// can be tried quickly. Replace with empty strings before going live.
 const INITIAL = {
-  farmerName: 'Suresh Jadhav', mobile: '9876543210',
-  district: 'Pune', taluka: 'Baramati', village: 'Malegaon Bk.', surveyNumber: '142/2',
-  latitude: '18.151648', longitude: '74.577042',
-  areaValue: '2.5', areaUnit: 'acre',
-  crop: 'Soybean', language: 'mr',
+  farmerName: '', mobile: '',
+  district: '', taluka: '', village: '', surveyNumber: '',
+  latitude: '', longitude: '',
+  areaValue: '', areaUnit: 'acre',
+  crop: '', language: 'mr',
   consent: false,
 };
 

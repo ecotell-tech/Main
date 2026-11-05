@@ -14,6 +14,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
@@ -43,13 +44,38 @@ public class MainActivity extends BridgeActivity {
 
     private long pendingDownloadId = -1;
     private BroadcastReceiver downloadReceiver;
+    private boolean permissionsRequested = false;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        requestMissingPermissions();
         getBridge().getWebView().addJavascriptInterface(new UpdateBridge(), "AndroidUpdater");
         registerDownloadReceiver();
+
+        // Razorpay Checkout renders the UPI QR code through a third-party
+        // iframe (api.razorpay.com), which needs third-party cookies to load.
+        // Android's WebView blocks those by default and Capacitor doesn't
+        // enable them, so the QR silently fails to render in the app even
+        // though the same checkout works fine in a normal browser.
+        CookieManager cookieManager = CookieManager.getInstance();
+        cookieManager.setAcceptCookie(true);
+        cookieManager.setAcceptThirdPartyCookies(getBridge().getWebView(), true);
+    }
+
+    // Requesting permissions here (rather than in onCreate, before the window has
+    // ever been drawn/focused) is required on Vivo (FuntouchOS/OriginOS), Oppo
+    // (ColorOS) and Xiaomi/Poco (MIUI/HyperOS) — these ROMs' own permission-dialog
+    // overlay can silently fail to render, or never appear at all, when requested
+    // too early in the activity lifecycle. Stock/near-stock Android tolerates the
+    // early request fine, which is why this only shows up on specific OEM skins.
+    // Guarded so it only fires once per process, not on every focus regain.
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus && !permissionsRequested) {
+            permissionsRequested = true;
+            requestMissingPermissions();
+        }
     }
 
     @Override

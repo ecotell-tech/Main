@@ -1,5 +1,18 @@
 import { farmerApiFetch, storeFarmerToken, clearFarmerToken } from '@services/farmerApi';
 
+/**
+ * Whether a Leadership user has set up and enabled WhatsApp sharing — the login
+ * page uses this to decide whether the "Farmer Login" tab is worth showing at all.
+ */
+export async function isOtpAvailable() {
+  try {
+    const { available } = await farmerApiFetch('/farmer-auth/otp-available');
+    return !!available;
+  } catch {
+    return false;
+  }
+}
+
 /** Request a login OTP via WhatsApp for a farmer's own mobile number. */
 export async function requestOtp(mobile) {
   return farmerApiFetch('/farmer-auth/request-otp', {

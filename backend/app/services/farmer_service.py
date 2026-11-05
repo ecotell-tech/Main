@@ -392,7 +392,7 @@ class FarmerService:
         custom_code = (payload.farmer_code or "").strip() or None
 
         try:
-            if await self.repo.get_by_mobile(payload.mobile):
+            if payload.mobile and await self.repo.get_by_mobile(payload.mobile):
                 raise conflict("This mobile number is already registered to another farmer")
             if custom_code and await self.repo.get_by_farmer_code(custom_code):
                 raise conflict("This Farmer ID is already in use — leave it blank to auto-assign one, or choose a different ID")
