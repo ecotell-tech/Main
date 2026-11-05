@@ -1,18 +1,17 @@
-import { lazy, Suspense } from 'react';
 import { useAuth } from '@context/AuthContext';
 import { ROLES }   from '@constants/roles';
+import AgronomistDashboard from './AgronomistDashboard';
+import SupervisorDashboard from '@features/supervisor/SupervisorDashboardPage/SupervisorDashboardPage';
+import AdminDashboard      from '@features/admin/AdminDashboardPage/AdminDashboardPage';
+import ManagerDashboard    from '@features/manager/ManagerDashboardPage/ManagerDashboardPage';
+import DEODashboard        from '@features/deo/DEODashboardPage/DEODashboardPage';
 
-const AgronomistDashboard   = lazy(() => import('./AgronomistDashboard'));
-const SupervisorDashboard   = lazy(() => import('@features/supervisor/SupervisorDashboardPage/SupervisorDashboardPage'));
-const AdminDashboard        = lazy(() => import('@features/admin/AdminDashboardPage/AdminDashboardPage'));
-const ManagerDashboard      = lazy(() => import('@features/manager/ManagerDashboardPage/ManagerDashboardPage'));
-const DEODashboard          = lazy(() => import('@features/deo/DEODashboardPage/DEODashboardPage'));
-
-const Loader = () => (
-  <div className="flex items-center justify-center h-40 text-muted-foreground text-sm">
-    <i className="fas fa-spinner fa-spin mr-2" /> Loading…
-  </div>
-);
+// Statically imported (not lazy()) on purpose: App.jsx already lazy-loads this whole
+// DashboardPage behind one Suspense boundary at the route level, and every logged-in
+// user needs exactly one of these five immediately on landing. Lazy-loading them again
+// here just adds a second, sequential chunk round-trip on top of the first — on a slow
+// connection that shows as a near-blank page (just App.jsx's tiny "Loading…" fallback)
+// for several extra seconds right after login, before any real content appears.
 
 export default function DashboardPage() {
   const { currentUser } = useAuth();
@@ -31,9 +30,5 @@ export default function DashboardPage() {
     Dashboard = AgronomistDashboard;
   }
 
-  return (
-    <Suspense fallback={<Loader />}>
-      <Dashboard />
-    </Suspense>
-  );
+  return <Dashboard />;
 }
