@@ -16,9 +16,14 @@ import android.os.Environment;
 import android.provider.Settings;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
 import androidx.annotation.NonNull;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +65,37 @@ public class MainActivity extends BridgeActivity {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(getBridge().getWebView(), true);
+
+        // Android's WebView advertises itself with a "; wv" marker in its User-Agent
+        // string (e.g. "...Android 14; wv)..."), which is how a server tells an embedded
+        // WebView apart from a real Chrome browser. Razorpay's checkout.js sniffs for
+        // that marker and suppresses the UPI QR option specifically inside a WebView,
+        // since a generic WebView historically couldn't reliably hand off to a UPI app
+        // and back. Stripping the marker makes checkout.js treat this exactly like a
+        // normal mobile Chrome browser, which is what actually renders the QR.
+        WebSettings webSettings = getBridge().getWebView().getSettings();
+        String userAgent = webSettings.getUserAgentString();
+        if (userAgent != null && userAgent.contains("; wv")) {
+            webSettings.setUserAgentString(userAgent.replace("; wv", ""));
+        }
+
+        // Android draws edge-to-edge by default once an app targets SDK 35+ (this one
+        // targets 36) — the WebView's content can render underneath the status bar and
+        // the gesture-nav bar. The web app's CSS is written to pad around that using
+        // env(safe-area-inset-*), but Chrome's WebView does not reliably map Android's
+        // window insets to those CSS env() values inside a Capacitor shell — so push the
+        // real inset pixel values in explicitly as CSS custom properties that index.css's
+        // --safe-top/--safe-bottom already prefer over env() when present. Forcing
+        // edge-to-edge on explicitly (rather than relying on the per-OS-version default)
+        // keeps this consistent all the way down to minSdk 24.
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        ViewCompat.setOnApplyWindowInsetsListener(getBridge().getWebView(), (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            String js = "document.documentElement.style.setProperty('--android-safe-top','" + bars.top + "px');"
+                       + "document.documentElement.style.setProperty('--android-safe-bottom','" + bars.bottom + "px');";
+            ((android.webkit.WebView) view).evaluateJavascript(js, null);
+            return insets;
+        });
     }
 
     // Requesting permissions here (rather than in onCreate, before the window has

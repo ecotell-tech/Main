@@ -159,7 +159,10 @@ export default function LoginPage() {
       <LoginBrandPanel />
 
       {/* Right: Login form panel */}
-      <div className="flex flex-1 items-center justify-center bg-background p-6">
+      <div
+        className="flex flex-1 items-center justify-center bg-background p-6"
+        style={{ paddingTop: 'calc(1.5rem + var(--safe-top))', paddingBottom: 'calc(1.5rem + var(--safe-bottom))' }}
+      >
         <div className="w-full max-w-sm">
 
           {/* Mobile-only logo bar */}

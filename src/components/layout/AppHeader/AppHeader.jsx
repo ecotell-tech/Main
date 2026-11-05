@@ -42,7 +42,10 @@ export default function AppHeader({ pageTitle, pageSubtitle, onMenuToggle }) {
   }
 
   return (
-    <header className="sticky top-0 z-40 flex items-center gap-4 h-16 px-4 sm:px-6 bg-white/95 backdrop-blur-sm border-b border-border shadow-[0_1px_3px_0_rgb(0_0_0_/_0.06)] shrink-0">
+    <header
+      className="sticky top-0 z-40 flex items-center gap-4 min-h-16 px-4 sm:px-6 bg-white/95 backdrop-blur-sm border-b border-border shadow-[0_1px_3px_0_rgb(0_0_0_/_0.06)] shrink-0"
+      style={{ paddingTop: 'var(--safe-top)' }}
+    >
 
       {/* Hamburger (mobile) */}
       <button
