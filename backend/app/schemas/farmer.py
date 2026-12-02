@@ -26,7 +26,8 @@ class FarmerCreate(BaseModel):
     first_name: str
     middle_name: Optional[str] = None
     last_name:  Optional[str] = None
-    mobile: str
+    # Optional — bulk import rows may have no mobile number on file.
+    mobile: Optional[str] = None
     alt_mobile: Optional[str] = None
     gender: Optional[Literal["male", "female", "other"]] = None
     dob: Optional[date] = None
@@ -78,7 +79,9 @@ class FarmerCreate(BaseModel):
 
     @field_validator("mobile")
     @classmethod
-    def validate_mobile(cls, v: str) -> str:
+    def validate_mobile(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
         digits = v.replace(" ", "").replace("-", "")
         if not digits.isdigit() or len(digits) < 10:
             raise ValueError("Mobile must be at least 10 digits")
@@ -177,7 +180,7 @@ class FarmerSummary(BaseModel):
     farmer_code:    str
     name:           str
     initials:       Optional[str] = None
-    mobile:         str
+    mobile:         Optional[str] = None
     gender:         Optional[str] = None
     village_id:     Optional[int] = None
     village_name:   Optional[str] = None
@@ -291,7 +294,7 @@ class BulkFarmerRow(BaseModel):
     first_name:               str
     middle_name:              Optional[str]     = None
     last_name:                Optional[str]     = None
-    mobile:                   str
+    mobile:                   Optional[str]     = None
     alt_mobile:               Optional[str]     = None
     gender:                   Optional[Literal["male", "female", "other"]] = None
     dob:                      Optional[date]    = None
@@ -340,7 +343,9 @@ class BulkFarmerRow(BaseModel):
 
     @field_validator("mobile")
     @classmethod
-    def validate_mobile(cls, v: str) -> str:
+    def validate_mobile(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not v.strip():
+            return None
         digits = v.replace(" ", "").replace("-", "")
         if not digits.isdigit() or len(digits) < 10:
             raise ValueError("Mobile must be at least 10 digits")

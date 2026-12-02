@@ -139,18 +139,21 @@ async def get_my_soil_test_report(
         config = await service.get_config()
         if not config or not config.is_active or not config.base_url or not config.api_key:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Soil testing is not available yet. Please try again later.")
+        # MySoil is still generating the satellite report at this point in the
+        # normal case — a slow response, timeout, or 404 here just means "not
+        # ready yet", not a real failure. Treat it the same as never having
+        # tried to refresh: stay on the current (processing) status rather than
+        # surfacing a scary error for something the farmer will fix by waiting.
         try:
             async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
                 resp = await client.get(
                     f"{config.base_url.rstrip('/')}/reports/{row.report_id}",
                     headers={"Authorization": f"Bearer {config.api_key}"},
                 )
+            if resp.status_code == 200:
+                row = await soil_service.apply_report(row, resp.json())
         except httpx.HTTPError:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not reach the soil test service. Please try again.")
-        if resp.status_code == 200:
-            row = await soil_service.apply_report(row, resp.json())
-        else:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not refresh this report right now.")
+            pass
 
     failure = (row.report_json or {}).get("failure") if row.status == "failed" else None
     return {"id": row.id, "status": row.status, "report": row.report_json if row.status == "completed" else None, "failure": failure}

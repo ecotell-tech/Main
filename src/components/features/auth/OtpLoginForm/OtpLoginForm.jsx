@@ -21,6 +21,7 @@ export default function OtpLoginForm({ onSuccess }) {
   const [mobileError,   setMobileError]   = useState('');
   const [isSending,     setIsSending]     = useState(false);
   const [isVerifying,   setIsVerifying]   = useState(false);
+  const [devOtp,        setDevOtp]        = useState(null); // shown only when no SMS gateway send is actually wired up
 
   const inputRefs = useRef([]);
 
@@ -42,10 +43,11 @@ export default function OtpLoginForm({ onSuccess }) {
     const result = await sendOtp(otpMobile);
     setIsSending(false);
     if (result.success) {
-      setOtpDigits(Array(OTP_LENGTH).fill(''));
+      setDevOtp(result.devOtp);
+      setOtpDigits(result.devOtp ? result.devOtp.split('') : Array(OTP_LENGTH).fill(''));
       setStep(2);
       startTimer(result.expiresIn);
-      showToast(`OTP sent to ${otpMobile}`, 'success');
+      showToast(result.devOtp ? 'Temporary pass generated below.' : `OTP sent to ${otpMobile}`, 'success');
     } else {
       setMobileError(result.error);
       showToast(result.error, 'error');
@@ -98,10 +100,13 @@ export default function OtpLoginForm({ onSuccess }) {
 
   async function handleResend() {
     setOtpDigits(Array(OTP_LENGTH).fill(''));
+    setDevOtp(null);
     const result = await sendOtp(otpMobile);
     if (result.success) {
+      setDevOtp(result.devOtp);
+      setOtpDigits(result.devOtp ? result.devOtp.split('') : Array(OTP_LENGTH).fill(''));
       startTimer(result.expiresIn);
-      showToast(`OTP resent to ${otpMobile}`, 'success');
+      showToast(result.devOtp ? 'Temporary pass generated below.' : `OTP resent to ${otpMobile}`, 'success');
     } else {
       showToast(result.error, 'error');
     }
@@ -151,22 +156,32 @@ export default function OtpLoginForm({ onSuccess }) {
   return (
     <div className="space-y-4">
       {/* Sent confirmation strip */}
-      <div className="flex items-center gap-3 p-3 bg-green-50 border border-green-200 rounded-xl">
-        <i className="fas fa-check-circle text-green-600 text-lg shrink-0" aria-hidden="true" />
-        <div className="flex-1 min-w-0">
-          <div className="text-xs font-semibold text-green-800">OTP Sent Successfully</div>
-          <div className="text-xs text-green-700">
-            Sent to <span className="font-bold">{otpMobile}</span>
+      {devOtp ? (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-center">
+          <div className="text-[0.65rem] font-semibold text-amber-700 uppercase tracking-wide">
+            <i className="fas fa-flask mr-1" aria-hidden="true" />Temporary pass (SMS gateway not set up yet)
           </div>
+          <div className="text-2xl font-extrabold text-amber-900 tracking-[0.3em] mt-1">{devOtp}</div>
+          <p className="text-[0.65rem] text-amber-700 mt-1">Already filled in below.</p>
         </div>
-        <button
-          type="button"
-          className="text-xs font-semibold text-primary hover:underline shrink-0"
-          onClick={() => setStep(1)}
-        >
-          Change
-        </button>
-      </div>
+      ) : (
+        <div className="flex items-center gap-3 p-3 bg-green-50 border border-green-200 rounded-xl">
+          <i className="fas fa-check-circle text-green-600 text-lg shrink-0" aria-hidden="true" />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-semibold text-green-800">OTP Sent Successfully</div>
+            <div className="text-xs text-green-700">
+              Sent to <span className="font-bold">{otpMobile}</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="text-xs font-semibold text-primary hover:underline shrink-0"
+            onClick={() => setStep(1)}
+          >
+            Change
+          </button>
+        </div>
+      )}
 
       {/* OTP digit boxes */}
       <div>

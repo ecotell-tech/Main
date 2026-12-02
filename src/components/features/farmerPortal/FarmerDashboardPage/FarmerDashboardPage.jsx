@@ -56,7 +56,7 @@ export default function FarmerDashboardPage() {
         if (res.status === 'failed' || res.status === 'error') {
           showToast(res.failure?.message || 'The soil test could not be completed.', 'error');
         } else {
-          showToast('Your report is still being prepared. Please check again in a few minutes.', 'info');
+          showToast("The satellite report isn't ready yet. Please try again in about 15 minutes.", 'info');
         }
       }
     } catch (err) {

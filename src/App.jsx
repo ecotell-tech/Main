@@ -72,8 +72,9 @@ export default function App() {
                   element={
                     <ProtectedRoute routePath={path} allowedRoles={roles} requiredPermissions={permissions}>
                       <Suspense fallback={
-                        <div className="flex items-center justify-center h-40 text-muted-foreground text-sm">
-                          <i className="fas fa-spinner fa-spin mr-2" /> Loading…
+                        <div className="flex flex-col items-center justify-center gap-2 min-h-[60vh] text-muted-foreground text-sm">
+                          <i className="fas fa-spinner fa-spin text-lg" />
+                          Loading…
                         </div>
                       }>
                         <Page />

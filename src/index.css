@@ -47,10 +47,19 @@
     --sidebar-w: 262px;
     --header-h: 64px;
 
+    /* Device safe areas (notch / status bar / gesture nav bar) — 0px on a normal
+       browser. --android-safe-top/bottom are pushed in by MainActivity.java's
+       window-insets listener (Chrome's WebView doesn't reliably map Android's
+       window insets to env() on its own inside a Capacitor shell); env() is the
+       fallback for everywhere else that does support it (notably iOS Safari). */
+    --safe-top:    var(--android-safe-top, env(safe-area-inset-top, 0px));
+    --safe-bottom: var(--android-safe-bottom, env(safe-area-inset-bottom, 0px));
+
     /* Mobile responsive layout helpers */
-    --bottom-nav-h: 64px;   /* height of mobile bottom nav bar */
+    --bottom-nav-h: calc(64px + var(--safe-bottom));   /* height of mobile bottom nav bar, incl. gesture-bar inset */
     --footer-left:  0px;    /* wizard footer left offset on mobile */
-    --main-pb: calc(var(--bottom-nav-h) + 0.75rem); /* main content bottom padding */
+    --main-pb: calc(var(--bottom-nav-h) + 0.75rem); /* main content bottom padding — layouts with a bottom nav */
+    --main-pb-no-nav: calc(0.75rem + var(--safe-bottom)); /* same, for layouts with no bottom nav (e.g. farmer portal) */
   }
 
   /* On lg+ screens: sidebar visible, no bottom nav */
@@ -59,6 +68,7 @@
       --bottom-nav-h: 0px;
       --footer-left:  var(--sidebar-w);
       --main-pb: 1.5rem;
+      --main-pb-no-nav: 1.5rem;
     }
   }
 }

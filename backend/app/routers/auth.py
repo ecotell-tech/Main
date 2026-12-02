@@ -3,12 +3,20 @@ from fastapi import APIRouter, Depends, status
 from app.dependencies.auth import get_current_user
 from app.models.auth import User
 from app.schemas.auth import (
-    ChangePasswordRequest, LoginRequest, OtpRequest, OtpSentResponse,
-    OtpVerifyRequest, TokenResponse,
+    ChangePasswordRequest, LoginRequest, OtpAvailabilityResponse, OtpRequest,
+    OtpSentResponse, OtpVerifyRequest, TokenResponse,
 )
 from app.services.auth_service import AuthService, get_auth_service
 
 router = APIRouter()
+
+
+@router.get("/otp-available", response_model=OtpAvailabilityResponse)
+async def otp_available(
+    service: AuthService = Depends(get_auth_service),
+):
+    """Public — lets the (pre-login) login page decide whether to show the "Staff OTP" tab."""
+    return OtpAvailabilityResponse(available=await service.otp_available())
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -25,12 +33,12 @@ async def send_otp(
     service: AuthService = Depends(get_auth_service),
 ):
     """Generate and store a one-time OTP for this mobile number. No SMS
-    gateway send integration exists yet — the code is logged server-side
-    for developer/tester visibility (see AuthService.request_otp).
-    Returns the real TTL so the frontend countdown never drifts from what
-    the server actually enforces."""
-    expires_in = await service.request_otp(payload.mobile)
-    return OtpSentResponse(expires_in=expires_in)
+    gateway send integration exists yet, so dev_otp is always returned here
+    (see AuthService.request_otp) — otherwise staff would have no way to
+    receive the code. Returns the real TTL so the frontend countdown never
+    drifts from what the server actually enforces."""
+    expires_in, dev_otp = await service.request_otp(payload.mobile)
+    return OtpSentResponse(expires_in=expires_in, dev_otp=dev_otp)
 
 
 @router.post("/verify-otp", response_model=TokenResponse)

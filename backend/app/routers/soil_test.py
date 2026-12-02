@@ -8,6 +8,7 @@ import razorpay
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.config import settings
 from app.core.pagination import PageParams, page_params
 from app.dependencies.auth import get_current_user
 from app.models.auth import User
@@ -274,6 +275,10 @@ async def share_soil_test_report(
 
     Mints a fresh share token each time (the previous link, if any, stops working), so re-sharing
     is always safe. The WhatsApp key never leaves the server.
+
+    When the WhatsApp Business API isn't configured (or active), the message is never sent —
+    but the share link is still minted and returned as `link`, so staff can copy/send it through
+    any other channel instead of being blocked outright.
     """
     row = await soil_service.repo.get(order_id)
     if row is None or not soil_service.can_view(row, current_user):
@@ -284,14 +289,21 @@ async def share_soil_test_report(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This order has no farmer mobile number on file.")
 
     config = await whatsapp_service.get_config()
-    if not config or not config.is_active or not config.phone_number_id or not config.access_token or not config.portal_base_url:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "WhatsApp sharing is not configured yet. Ask a Leadership user to set it up in Settings → WhatsApp Sharing and enable it.",
-        )
+    configured = bool(config and config.is_active and config.phone_number_id and config.access_token)
+    portal_base_url = (config.portal_base_url if config and config.portal_base_url else settings.cors_origins[0]).rstrip("/")
 
     row, token = await soil_service.start_share(row)
-    link = f"{config.portal_base_url.rstrip('/')}/report/{token}"
+    link = f"{portal_base_url}/report/{token}"
+
+    if not configured:
+        return {
+            "ok": False,
+            "shared_at": None,
+            "link": link,
+            "error": "WhatsApp sharing isn't configured yet, so the message wasn't sent automatically — "
+                     "copy the link below and send it to the farmer yourself.",
+        }
+
     response = await send_report_link(config, row.farmer_mobile, row.farmer_name, link)
     row = await soil_service.apply_share_result(row, response)
 
@@ -299,7 +311,7 @@ async def share_soil_test_report(
     error = response.get("error") if not ok else None
     if isinstance(error, dict):
         error = error.get("message") or error.get("error_user_msg") or "WhatsApp rejected the message."
-    return {"ok": ok, "shared_at": row.report_shared_at, "error": error}
+    return {"ok": ok, "shared_at": row.report_shared_at, "link": link, "error": error}
 
 
 @router.post("/orders/{order_id}/retry")
@@ -403,18 +415,21 @@ async def get_soil_test_report(
         config = await service.get_config()
         if not config or not config.is_active or not config.base_url or not config.api_key:
             raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "MySoil API is not configured yet")
+        # MySoil is still generating the satellite report at this point in the normal
+        # case — a slow response, timeout, or non-200 here just means "not ready yet",
+        # not a real failure. Treat it the same as never having tried to refresh: stay
+        # on the current (processing) status rather than surfacing a scary error for
+        # something the user will fix by waiting and checking again.
         try:
             async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
                 resp = await client.get(
                     f"{config.base_url.rstrip('/')}/reports/{row.report_id}",
                     headers={"Authorization": f"Bearer {config.api_key}"},
                 )
+            if resp.status_code == 200:
+                row = await soil_service.apply_report(row, resp.json())
         except httpx.HTTPError:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Could not reach the MySoil service. Please try again.")
-        if resp.status_code == 200:
-            row = await soil_service.apply_report(row, resp.json())
-        else:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"MySoil returned {resp.status_code} for this report.")
+            pass
 
     failure = (row.report_json or {}).get("failure") if row.status == "failed" else None
     if row.status == "error":

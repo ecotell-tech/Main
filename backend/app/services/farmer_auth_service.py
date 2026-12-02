@@ -74,6 +74,17 @@ class FarmerAuthService:
             ),
         )
 
+    async def otp_available(self) -> bool:
+        """Whether a Leadership user has set up and enabled WhatsApp sharing (the same
+        config farmer OTP delivery uses — see _deliver_otp). Used to decide whether the
+        login page's "Farmer Login" tab is worth showing at all — otherwise a farmer
+        would pick it and have no real way to receive a code."""
+        config = await WhatsappConfigService(self.db).get_config()
+        return bool(
+            config and config.is_active and config.phone_number_id
+            and config.access_token and config.otp_template_name
+        )
+
     async def request_otp(self, mobile: str) -> tuple[int, str | None]:
         """Generate, store and send an OTP. Returns (ttl_seconds, dev_otp) — dev_otp is
         the plaintext code, returned to the caller ONLY when WhatsApp isn't configured

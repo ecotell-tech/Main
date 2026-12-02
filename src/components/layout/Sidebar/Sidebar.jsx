@@ -46,7 +46,7 @@ export default function Sidebar({ isOpen, onClose }) {
         aria-label="Primary navigation"
       >
         {/* Logo / Brand */}
-        <div className="flex items-center gap-3 px-5 py-5 border-b border-white/10 shrink-0">
+        <div className="flex items-center gap-3 px-5 py-5 border-b border-white/10 shrink-0" style={{ paddingTop: 'calc(1.25rem + var(--safe-top))' }}>
           <div className="flex items-center justify-center w-9 h-9 rounded-xl bg-white/15">
             <img src={APP_CONFIG.brand.logoSrc} alt={`${APP_CONFIG.brand.name} logo`} width={22} height={22} />
           </div>
@@ -92,7 +92,7 @@ export default function Sidebar({ isOpen, onClose }) {
         </nav>
 
         {/* Sidebar footer */}
-        <div className="shrink-0 border-t border-white/10 p-3">
+        <div className="shrink-0 border-t border-white/10 p-3" style={{ paddingBottom: 'calc(0.75rem + var(--safe-bottom))' }}>
           <div className="flex items-center gap-2.5 p-2 rounded-xl hover:bg-white/10 transition-colors">
             <Avatar initials={currentUser?.initials ?? '??'} size="md" />
             <div className="flex-1 min-w-0">

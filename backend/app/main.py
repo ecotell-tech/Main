@@ -295,6 +295,12 @@ _ADD_REGISTRATION_SOURCE = text(
     "COMMENT 'How this record was created — set by the server, never client-provided'"
 )
 
+# MODIFY COLUMN (not ADD) — always succeeds, so this is safe to re-run every
+# boot rather than needing the duplicate-column try/except dance above.
+_ALTER_FARMERS_MOBILE_NULLABLE = text(
+    "ALTER TABLE farmers MODIFY COLUMN mobile VARCHAR(15) NULL"
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -345,6 +351,7 @@ async def lifespan(app: FastAPI):
         (_ADD_AADHAAR_ENCRYPTED,       "farmers.aadhaar_encrypted column"),
         (_ADD_BANK_ACCOUNT_ENCRYPTED,  "farmers.bank_account_encrypted column"),
         (_ADD_REGISTRATION_SOURCE,     "farmers.registration_source column"),
+        (_ALTER_FARMERS_MOBILE_NULLABLE, "farmers.mobile nullable"),
     ]:
         try:
             async with engine.begin() as conn:

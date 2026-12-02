@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getFarmers, rejectFarmer, approveFarmer } from '@services/farmerService';
 import { useModal }                 from '@hooks/useModal';
 import { useAuth }                  from '@context/AuthContext';
@@ -20,16 +20,31 @@ const TABS = [
 
 const REJECTED_TAB = { id: 'rejected', label: 'Rejected', icon: 'fas fa-times-circle', color: '#dc2626', bg: '#fff1f2', desc: 'Rejected by team lead — edit and resubmit' };
 
+const VALID_TABS = ['all', 'high', 'medium', 'low', 'rejected'];
+
 export default function FarmersPage() {
-  const [activeTab, setActiveTab] = useState('all');
+  // Pagination/tab/status are seeded from the URL (and kept in sync, below) so that
+  // reloading the page — e.g. right after paging to a later page and approving a
+  // farmer — lands back where the user was instead of snapping to page 1.
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  function readIntParam(key, fallback) {
+    const n = parseInt(searchParams.get(key), 10);
+    return Number.isFinite(n) && n > 0 ? n : fallback;
+  }
+
+  const [activeTab, setActiveTab] = useState(() => {
+    const t = searchParams.get('tab');
+    return VALID_TABS.includes(t) ? t : 'all';
+  });
   const [farmers, setFarmers]     = useState([]);
   const [total, setTotal]         = useState(0);
   const [counts, setCounts]       = useState(DEFAULT_COUNTS);
-  const [page, setPage]           = useState(1);
-  const [pageSize, setPageSize]   = useState(10);
+  const [page, setPage]           = useState(() => readIntParam('page', 1));
+  const [pageSize, setPageSize]   = useState(() => readIntParam('pageSize', 10));
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch]       = useState('');       // debounced value actually sent
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(() => searchParams.get('status') || '');
   const [loading, setLoading]     = useState(true);
   const visitModal                = useModal();
   const navigate                  = useNavigate();
@@ -45,11 +60,33 @@ export default function FarmersPage() {
   // Approval — no reason needed, so no modal; just an in-flight id for the button spinner
   const [approvingId, setApprovingId] = useState(null);
 
-  // Debounce the search box — same pattern used by My Soil Test's list.
+  // Debounce the search box — same pattern used by My Soil Test's list. Compares
+  // against the last value actually committed (not a one-shot "have we mounted
+  // yet" flag — that flag would itself flip during React 18 StrictMode's dev-only
+  // double-invoke of this effect, wrongly treating the second of those two mount
+  // passes as a real change and resetting the page restored from the URL) so it
+  // only fires — and only resets the page — on an actual, new search term.
+  const lastSearchRef = useRef(searchInput);
   useEffect(() => {
-    const t = setTimeout(() => { setSearch(searchInput); setPage(1); }, 350);
+    if (searchInput === lastSearchRef.current) return;
+    const t = setTimeout(() => {
+      lastSearchRef.current = searchInput;
+      setSearch(searchInput);
+      setPage(1);
+    }, 350);
     return () => clearTimeout(t);
   }, [searchInput]);
+
+  // Keep the URL in sync so a refresh (or sharing the link) restores this view —
+  // replace, not push, so paging around doesn't spam the browser history.
+  useEffect(() => {
+    const next = {};
+    if (activeTab !== 'all') next.tab = activeTab;
+    if (statusFilter)        next.status = statusFilter;
+    if (page !== 1)          next.page = String(page);
+    if (pageSize !== 10)     next.pageSize = String(pageSize);
+    setSearchParams(next, { replace: true });
+  }, [activeTab, statusFilter, page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(() => {
     setLoading(true);

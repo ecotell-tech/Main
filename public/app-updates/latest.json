@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
+  "versionCode": 4,
+  "versionName": "1.3",
   "apkUrl": "/downloads/app.apk",
-  "notes": "Fixed camera and location permissions not prompting on some devices."
+  "notes": "Fixed the Razorpay UPI QR code not showing (WebView was being detected and blocked), fixed the top/bottom layout being hidden behind the status bar and gesture-nav bar, fixed camera/location permission prompts on Vivo, Oppo and Poco devices, and updated the app icon."
 }

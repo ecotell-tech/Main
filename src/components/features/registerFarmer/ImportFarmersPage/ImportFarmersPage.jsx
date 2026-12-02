@@ -7,7 +7,7 @@ import { importFarmers } from '@services/farmerService';
 const COLUMNS = [
   // Identity
   { header: 'First Name',              key: 'first_name',               required: true,  section: 'Identity' },
-  { header: 'Mobile (10 digits)',       key: 'mobile',                   required: true,  section: 'Identity' },
+  { header: 'Mobile (10 digits)',       key: 'mobile',                   required: false, section: 'Identity' },
   { header: 'Last Name',               key: 'last_name',                required: false, section: 'Identity' },
   { header: 'Middle Name',             key: 'middle_name',              required: false, section: 'Identity' },
   { header: 'Gender',                  key: 'gender',                   required: false, section: 'Identity', options: ['male','female','other'] },
@@ -110,7 +110,7 @@ function downloadTemplate() {
 function validateRow(row) {
   const errs = [];
   if (!String(row.first_name ?? '').trim()) errs.push('First name is required');
-  if (String(row.mobile ?? '').replace(/\D/g, '').length < 10)
+  if (row.mobile && String(row.mobile).replace(/\D/g, '').length < 10)
     errs.push('Mobile must be 10+ digits');
   COLUMNS.forEach(col => {
     if (col.options && row[col.key]) {

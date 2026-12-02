@@ -88,8 +88,16 @@ export default function SoilTestPage() {
     setSharingId(row.id);
     try {
       const res = await shareSoilTestReport(row.id);
-      if (res.ok) showToast('Report link sent on WhatsApp.', 'success');
-      else showToast(res.error || 'Could not send the WhatsApp message.', 'error');
+      if (res.ok) {
+        showToast('Report link sent on WhatsApp.', 'success');
+      } else if (res.link) {
+        // WhatsApp isn't configured (or the send failed) — still give staff the link
+        // instead of leaving them stuck, copying it to the clipboard when possible.
+        try { await navigator.clipboard.writeText(res.link); } catch { /* clipboard unavailable — link is in the toast either way */ }
+        showToast(`${res.error || 'Could not send automatically.'} Link copied: ${res.link}`, 'warning');
+      } else {
+        showToast(res.error || 'Could not send the WhatsApp message.', 'error');
+      }
     } catch (err) {
       showToast(err.message || 'Could not send the WhatsApp message.', 'error');
     } finally {
@@ -133,7 +141,7 @@ export default function SoilTestPage() {
           showToast(res.failure?.message || 'MySoil could not produce this report.', 'error');
           load();
         } else {
-          showToast('The report is still being prepared. Please check again in a few minutes.', 'info');
+          showToast("The satellite report isn't ready yet. Please try again in about 15 minutes.", 'info');
         }
       }
     } catch (err) {

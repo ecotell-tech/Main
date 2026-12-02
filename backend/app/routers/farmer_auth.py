@@ -1,11 +1,20 @@
 from fastapi import APIRouter, Depends
 
 from app.schemas.farmer_auth import (
-    FarmerOtpRequest, FarmerOtpSentResponse, FarmerOtpVerify, FarmerTokenResponse,
+    FarmerOtpAvailabilityResponse, FarmerOtpRequest, FarmerOtpSentResponse,
+    FarmerOtpVerify, FarmerTokenResponse,
 )
 from app.services.farmer_auth_service import FarmerAuthService, get_farmer_auth_service
 
 router = APIRouter()
+
+
+@router.get("/otp-available", response_model=FarmerOtpAvailabilityResponse)
+async def otp_available(
+    service: FarmerAuthService = Depends(get_farmer_auth_service),
+):
+    """Public — lets the (pre-login) login page decide whether to show the "Farmer Login" tab."""
+    return FarmerOtpAvailabilityResponse(available=await service.otp_available())
 
 
 @router.post("/request-otp", response_model=FarmerOtpSentResponse)
