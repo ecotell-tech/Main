@@ -27,3 +27,30 @@
 		file_server
 	}
 }
+
+# Ecotell ERP — a separate project (/opt/ecotell-erp, owner: ecotell). Caddy reaches its web
+# container over the shared Docker network "ecotell-edge" (see docker-compose.prod.yml).
+erp.ecotell.in {
+	tls santoshmunde.ai@gmail.com
+	# ERP nginx sets its own security headers (incl. HSTS). The hop to it is HTTPS on the private
+	# Docker network, verified against ERP's own internal certificate only (copied from
+	# /opt/ecotell-erp/certs/fullchain.pem into the caddy_data volume).
+	reverse_proxy https://ecotell-web:8443 {
+		transport http {
+			tls_trust_pool file /data/ecotell-erp/internal-cert.pem
+		}
+	}
+}
+
+# Ecotell ERP STAGING (test copy of live) — separate stack (/home/ecotell/ecotell-erp-staging, owner:
+# ecotell), added 2026-12-16. Same pattern as erp.ecotell.in: HTTPS hop on "ecotell-edge", verified
+# against staging's own internal certificate only (copied from
+# /home/ecotell/ecotell-erp-staging/certs/fullchain.pem into the caddy_data volume).
+staging.erp.ecotell.in {
+	tls santoshmunde.ai@gmail.com
+	reverse_proxy https://ecotell-staging-web:8443 {
+		transport http {
+			tls_trust_pool file /data/ecotell-erp/staging-internal-cert.pem
+		}
+	}
+}

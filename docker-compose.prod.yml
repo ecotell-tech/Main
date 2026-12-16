@@ -71,6 +71,14 @@ services:
       - caddy_config:/config
     depends_on:
       - backend
+    # ecotell-edge: shared with the Ecotell ERP project (erp.ecotell.in in the Caddyfile).
+    networks:
+      - default
+      - ecotell-edge
+
+networks:
+  ecotell-edge:
+    external: true   # created by: docker network create ecotell-edge
 
 volumes:
   mysqldata:
